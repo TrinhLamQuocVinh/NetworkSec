@@ -131,6 +131,94 @@ def test_pfsense_acl_deny_fixtures(line_number: int) -> None:
     assert event.rule_tracker == "1000000004"
 
 
+def test_pfsense_272_hostless_icmp_block_fixture() -> None:
+    raw_message = fixture_lines("pfsense-opnsense.log")[4]
+    event = parsed(raw_message, source_host="10.10.254.2")
+
+    assert event.vendor is EventVendor.PFSENSE
+    assert event.product == "pfSense"
+    assert event.event_type is EventType.ACL_DENY
+    assert event.outcome is EventOutcome.DENIED
+    assert event.device_name == "10.10.254.2"
+    assert event.interface_name == "em1.20"
+    assert event.protocol == "icmp"
+    assert str(event.source_ip) == "10.10.20.10"
+    assert str(event.destination_ip) == "10.10.10.10"
+    assert event.source_port is None
+    assert event.destination_port is None
+    assert event.rule_id == "88"
+    assert event.rule_tracker == "1795888569"
+
+
+def test_pfsense_272_hostless_tcp_block_fixture() -> None:
+    raw_message = fixture_lines("pfsense-opnsense.log")[5]
+    event = parsed(raw_message, source_host="10.10.254.2")
+
+    assert event.vendor is EventVendor.PFSENSE
+    assert event.product == "pfSense"
+    assert event.event_type is EventType.ACL_DENY
+    assert event.outcome is EventOutcome.DENIED
+    assert event.device_name == "10.10.254.2"
+    assert event.interface_name == "em1.20"
+    assert event.protocol == "tcp"
+    assert str(event.source_ip) == "10.10.20.10"
+    assert str(event.destination_ip) == "10.10.20.1"
+    assert event.source_port == 39814
+    assert event.destination_port == 443
+    assert event.rule_id == "87"
+    assert event.rule_tracker == "1795888505"
+
+
+def test_pfsense_hostless_udp_and_missing_source_host() -> None:
+    udp_line = (
+        "Dec  1 12:22:57 filterlog[75802]: 89,,,1795888600,em1.20,match,block,in,"
+        "4,0x0,,64,60097,0,DF,17,udp,60,10.10.20.10,10.10.10.10,5353,53,40"
+    )
+    event = parsed(udp_line, source_host="10.10.254.2")
+    assert event.device_name == "10.10.254.2"
+    assert event.protocol == "udp"
+    assert event.source_port == 5353
+    assert event.destination_port == 53
+
+    without_host = parsed(udp_line, source_host=None)
+    assert without_host.device_name is None
+
+
+@pytest.mark.parametrize(
+    ("raw_message", "source_host", "expected_reason"),
+    [
+        (
+            "Oct 26 12:00:01 edge-opnsense filterlog[1847]: "
+            "1000000103,,,1000000004,em0,match,block,in,4,0x0,,64,48723,0,none,"
+            "6,tcp,60,203.0.113.45,10.0.10.20,51514,22,0,S,2654407311,,64240,,mss",
+            None,
+            "unsupported_firewall_vendor",
+        ),
+        (
+            "Dec  1 12:22:49 filterlog[75802]: 88,,,1795888569,em1.20,match,block,in,"
+            "4,0x0,,64,58783,0,DF,1,icmp,84,10.10.20.10,10.10.10.10,request,44314,164",
+            "edge-opnsense",
+            "unsupported_firewall_vendor",
+        ),
+        (
+            "Dec  1 12:22:49 filterlog[75802]: 88,,,1795888569,em1.20,match,block,in,"
+            "4,0x0,,64,58783,0,DF,47,gre,84,10.10.20.10,10.10.10.10",
+            "10.10.254.2",
+            "unsupported_filterlog_protocol",
+        ),
+    ],
+)
+def test_pfsense_unsupported_vendor_and_protocol_return_unknown(
+    raw_message: str,
+    source_host: str | None,
+    expected_reason: str,
+) -> None:
+    result = parse_syslog(raw_message, received_at=RECEIVED_AT, source_host=source_host)
+    assert result.status is ParseStatus.UNKNOWN
+    assert result.event is None
+    assert result.reason == expected_reason
+
+
 @pytest.mark.parametrize(
     "raw_message",
     [
@@ -162,6 +250,21 @@ def test_known_but_unsupported_fixture_is_safe(raw_message: str) -> None:
         (
             "Oct 26 12:00:01 edge-pfsense filterlog[1847]: 1,2,3",
             "short_filterlog_record",
+        ),
+        (
+            "edge-pfsense filterlog[1847]: 1000000103,,,1000000004,em0,match,block,in,"
+            "4,0x0,,64,48723,0,none,6,tcp,60,203.0.113.45,10.0.10.20,51514,22",
+            "invalid_filterlog_header",
+        ),
+        (
+            "Dec  1 12:22:57 filterlog[75802]: 87,,,1795888505,em1.20,match,block,in,"
+            "4,0x0,,64,60097,0,DF,6,tcp,60,10.10.20.10,10.10.20.1,39814",
+            "missing_filterlog_ports",
+        ),
+        (
+            "Dec  1 12:22:49 filterlog[75802]: 88,,,1795888569,em1.20,match,block,in,"
+            "4,0x0,,64,58783,0,DF,1,icmp,84,10.10.20.10,10.10.10.10,",
+            "missing_filterlog_icmp_data",
         ),
         (
             "abc/26/2026 12:01:07 system,error login failure for user admin from 192.0.2.1 via ssh",

@@ -33,7 +33,7 @@ Khi nâng phiên bản, đưa dashboard/API và các consumer cần đọc OSPF 
 | Cisco IOS | `SYS-5-CONFIG_I` | `configuration_change` | `cisco-ios.log` | Parse đúng sample `user on vty (IP)` |
 | Cisco IOS | `PORT_SECURITY-2-PSECURE_VIOLATION` | `port_security` | `cisco-ios.log` | Parse MAC và interface |
 | MikroTik RouterOS | topics + `login failure for user` | `login_failure` | `mikrotik.log` | Parse SSH/Winbox, user, source IP, topic severity |
-| pfSense filterlog | IPv4 `block` | `acl_deny` | `pfsense-opnsense.log` | Parse documented CSV fields, TCP addresses/ports/rule/interface |
+| pfSense filterlog | IPv4 `block` | `acl_deny` | `pfsense-opnsense.log` | Parse documented CSV fields, TCP/UDP addresses/ports, ICMP, rule/interface, and hostless BSD syslog headers (pfSense 2.7.2) |
 
 Pattern Cisco được đối chiếu với [Cisco system message examples](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3750/software/release/15-0_2_se/system/message/smg3750/overview.html) và [PORT_SECURITY message guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/cisco_ie2000/software/release/15_0_2_ea/system/messages/System_message/msg_desc.html). MikroTik topic và login wording được đối chiếu với [RouterOS logging documentation](https://help.mikrotik.com/docs/spaces/ROS/pages/328094/Log) và ví dụ chính thức [Syslog with Elasticsearch](https://help.mikrotik.com/docs/spaces/ROS/pages/282132697/Syslog%2Bwith%2BElasticsearch). Vị trí field pfSense dựa trên [Raw Filter Log Format](https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html).
 
@@ -72,7 +72,7 @@ RouterOS BSD remote và console. Các mẫu remote thật từ cả R1 và R2 v�
 - Cisco `SEC_LOGIN-5-LOGIN_SUCCESS` và `SYS-5-RESTART`: có fixture nhưng ngoài event types Phase 3, trả `unknown`.
 - Cisco `*` hoặc số thứ tự được nhận cho `OSPF-5-ADJCHG`. Timezone token, stack suffix, multiline, record thiếu ngày/tháng và cấu hình qua TFTP chưa được hỗ trợ.
 - OPNsense `arpwatch` và OpenVPN samples: chưa có mapping cho event types được yêu cầu, trả `unknown`.
-- OPNsense `filterlog`, pfSense IPv6/ICMP, pass records và alternate syslog/RFC 5424 envelope: chưa có fixture regression, không công bố hỗ trợ.
+- OPNsense `filterlog`, pfSense IPv6, pass records và alternate syslog/RFC 5424 envelope: chưa có fixture regression, không công bố hỗ trợ.
 - Open vSwitch unknown-VLAN sample: chưa có event type tương ứng, trả `unknown`.
 - Định dạng remote RouterOS chỉ áp dụng cho OSPFv2. Login failure giữ format console cũ. Dạng OSPF console chỉ có giờ, action prefix tùy biến, CEF và message kiểu RouterOS v6 chưa được hỗ trợ.
 

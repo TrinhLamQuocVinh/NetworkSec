@@ -94,6 +94,14 @@ DOWN = UP.replace("state to up", "state to down")
         pytest.param(
             FIREWALL, "pfsense", "acl_deny", "medium", "qa-pfsense", id="pfsense-ipv4-block"
         ),
+        pytest.param(
+            FIREWALL.replace("qa-pfsense ", ""),
+            "pfsense",
+            "acl_deny",
+            "medium",
+            "10.10.254.2",
+            id="pfsense-hostless-ipv4-block",
+        ),
     ],
 )
 def test_synthetic_contract(raw: str, vendor: str, kind: str, severity: str, host: str) -> None:
@@ -130,10 +138,10 @@ def test_synthetic_contract(raw: str, vendor: str, kind: str, severity: str, hos
         ),
         pytest.param(DOWN + "\x00", "malformed", "invalid_record_delimiter", id="nul-delimiter"),
         pytest.param(
-            FIREWALL.replace("qa-pfsense ", ""),
+            FIREWALL.replace("Nov 23 12:00:00 ", ""),
             "malformed",
             "invalid_filterlog_header",
-            id="missing-firewall-host",
+            id="missing-firewall-timestamp",
         ),
         pytest.param(
             FIREWALL.replace("203.0.113.7", "999.0.113.7"),
