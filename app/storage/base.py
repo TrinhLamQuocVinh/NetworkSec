@@ -131,6 +131,62 @@ class AlertEvidence:
     ospf: OspfIncidentRecord | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class TelegramSettingsRecord:
+    enabled: bool
+    min_severity: EventSeverity
+    rate_limit: int
+    rate_window_seconds: int
+    timezone: str
+    updated_at: datetime
+    updated_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramRuleMute:
+    id: int
+    rule_key: str
+    target: str | None
+    reason: str | None
+    muted_by: str
+    muted_until: datetime
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramDeliveryLog:
+    id: int
+    alert_id: str | None
+    chat_id: str
+    direction: str
+    action: str
+    status: str
+    message_id: int | None
+    error: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramDeliveryStats:
+    total: int
+    sent: int
+    failed: int
+    skipped: int
+    last_delivery_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramSyncOutboxItem:
+    id: int
+    aggregate_id: str
+    status: AlertLifecycleStatus
+    actor: str | None
+    note: str | None
+    created_at: datetime
+    attempts: int
+    last_error: str | None = None
+
+
 class LogStorage(Protocol):
     async def push_event(self, event: NormalizedEvent) -> None: ...
 
@@ -173,5 +229,67 @@ class AlertStateStorage(Protocol):
     def save_telegram_message_id(
         self, aggregate_id: str, chat_id: int, message_id: int
     ) -> None: ...
+
+    def get_telegram_settings(self) -> TelegramSettingsRecord: ...
+
+    def update_telegram_settings(
+        self,
+        enabled: bool | None = None,
+        min_severity: EventSeverity | str | None = None,
+        rate_limit: int | None = None,
+        rate_window_seconds: int | None = None,
+        timezone: str | None = None,
+        updated_by: str | None = None,
+    ) -> TelegramSettingsRecord: ...
+
+    def list_telegram_mutes(
+        self, active_only: bool = True, now: datetime | None = None
+    ) -> tuple[TelegramRuleMute, ...]: ...
+
+    def create_telegram_mute(
+        self,
+        rule_key: str,
+        muted_by: str,
+        muted_until: datetime,
+        target: str | None = None,
+        reason: str | None = None,
+    ) -> TelegramRuleMute: ...
+
+    def delete_telegram_mute(self, mute_id: int) -> bool: ...
+
+    def is_rule_muted(self, rule_key: str, now: datetime | None = None) -> bool: ...
+
+    def record_telegram_delivery(
+        self,
+        chat_id: str | int,
+        status: str,
+        alert_id: str | None = None,
+        direction: str = "outbound",
+        action: str = "notify",
+        message_id: int | None = None,
+        error: str | None = None,
+        created_at: datetime | None = None,
+    ) -> TelegramDeliveryLog: ...
+
+    def list_telegram_deliveries(
+        self,
+        limit: int = 50,
+        status: str | None = None,
+        alert_id: str | None = None,
+    ) -> tuple[TelegramDeliveryLog, ...]: ...
+
+    def get_telegram_delivery_stats(
+        self, since: datetime | None = None
+    ) -> TelegramDeliveryStats: ...
+
+    def claim_telegram_sync_outbox(self, limit: int = 20) -> tuple[TelegramSyncOutboxItem, ...]: ...
+
+    def mark_telegram_sync_processed(self, outbox_id: int, error: str | None = None) -> None: ...
+
+    def resolve_aggregate_id_prefix(self, prefix: str) -> str | None: ...
+
+    def acknowledge_from_telegram(
+        self, aggregate_id: str, actor: str, note: str | None = None
+    ) -> AlertRecord | None: ...
 
     def ready(self) -> bool: ...

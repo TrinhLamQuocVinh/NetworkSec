@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,11 @@ from app.storage.base import (
     OspfIncidentRecord,
     StorageError,
     StorageUnavailableError,
+    TelegramDeliveryLog,
+    TelegramDeliveryStats,
+    TelegramRuleMute,
+    TelegramSettingsRecord,
+    TelegramSyncOutboxItem,
 )
 
 VISIBLE_ALERT = """
@@ -52,6 +58,7 @@ SEVERITY_RANK = {
     EventSeverity.CRITICAL: 4,
 }
 OSPF_EDIT_LEASE = timedelta(minutes=10)
+_HEX_PREFIX_RE = re.compile(r"[0-9a-f]{8,64}")
 
 
 class PostgresAlertStorage:
@@ -577,11 +584,34 @@ class PostgresAlertStorage:
         return _record(row) if row is not None else None
 
     def acknowledge(self, aggregate_id: str, actor: str, note: str | None) -> AlertRecord | None:
-        return self.update_status(aggregate_id, AlertLifecycleStatus.ACKNOWLEDGED, actor, note)
+        return self._update_status(
+            aggregate_id, AlertLifecycleStatus.ACKNOWLEDGED, actor, note, source="operator"
+        )
+
+    def acknowledge_from_telegram(
+        self, aggregate_id: str, actor: str, note: str | None = None
+    ) -> AlertRecord | None:
+        """Acknowledge an alert from Telegram without triggering operator sync outbox."""
+        return self._update_status(
+            aggregate_id, AlertLifecycleStatus.ACKNOWLEDGED, actor, note, source="telegram"
+        )
 
     def update_status(
         self, aggregate_id: str, status: str, actor: str, note: str | None
     ) -> AlertRecord | None:
+        return self._update_status(aggregate_id, status, actor, note, source="operator")
+
+    def _update_status(
+        self,
+        aggregate_id: str,
+        status: str | AlertLifecycleStatus,
+        actor: str,
+        note: str | None,
+        *,
+        source: str = "operator",
+    ) -> AlertRecord | None:
+        if source not in {"operator", "telegram"}:
+            raise ValueError(f"unsupported alert status source: {source}")
         lifecycle = AlertLifecycleStatus(status)
         now = datetime.now(UTC)
         with self._connect() as connection:
@@ -600,7 +630,8 @@ class PostgresAlertStorage:
                 """
                 WITH requested AS (
                     SELECT %s::text AS status, %s::text AS actor,
-                           %s::timestamptz AS changed_at, %s::text AS note
+                           %s::timestamptz AS changed_at, %s::text AS note,
+                           %s::text AS source
                 )
                 UPDATE aggregated_alerts AS alert SET
                     status = requested.status,
@@ -611,7 +642,7 @@ class PostgresAlertStorage:
                         WHEN requested.status = 'acknowledged' AND alert.status != requested.status
                         THEN requested.changed_at ELSE alert.acknowledged_at END,
                     status_change_source = CASE WHEN alert.status != requested.status
-                        THEN 'operator' ELSE alert.status_change_source END,
+                        THEN requested.source ELSE alert.status_change_source END,
                     status_changed_by = CASE WHEN alert.status != requested.status
                         THEN requested.actor ELSE alert.status_changed_by END,
                     status_changed_at = CASE WHEN alert.status != requested.status
@@ -624,7 +655,7 @@ class PostgresAlertStorage:
                 FROM requested WHERE alert.aggregate_id = %s
                 RETURNING alert.*
                 """,
-                (lifecycle.value, actor[:255], now, note, aggregate_id),
+                (lifecycle.value, actor[:255], now, note, source, aggregate_id),
             ).fetchone()
         return _record(row) if row is not None else None
 
@@ -696,8 +727,17 @@ class PostgresAlertStorage:
     def claim_notifications(
         self, minimum_severity: EventSeverity, now: datetime, limit: int = 100
     ) -> tuple[AlertRecord, ...]:
-        minimum_rank = SEVERITY_RANK[minimum_severity]
+        check_now = now.astimezone(UTC) if now.tzinfo else now.replace(tzinfo=UTC)
         with self._connect() as connection:
+            settings_row = connection.execute(
+                "SELECT enabled, min_severity FROM telegram_settings WHERE id = 1"
+            ).fetchone()
+            effective_severity = minimum_severity
+            if settings_row is not None:
+                if not bool(settings_row["enabled"]):
+                    return ()
+                effective_severity = EventSeverity(str(settings_row["min_severity"]))
+            minimum_rank = SEVERITY_RANK[effective_severity]
             rows = connection.execute(
                 f"""
                 WITH eligible AS (
@@ -708,6 +748,16 @@ class PostgresAlertStorage:
                       AND NOT EXISTS (
                           SELECT 1 FROM ospf_incidents
                           WHERE ospf_incidents.aggregate_id = aggregated_alerts.aggregate_id
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM telegram_rule_mutes AS mute
+                          WHERE mute.rule_key = aggregated_alerts.rule_id
+                            AND mute.muted_until > %s
+                            AND (
+                                mute.target IS NULL
+                                OR mute.target = ''
+                                OR mute.target = aggregated_alerts.device_name
+                            )
                       )
                       AND event_count > last_notification_event_count
                       AND (
@@ -734,7 +784,14 @@ class PostgresAlertStorage:
                 WHERE alert.aggregate_id = eligible.aggregate_id
                 RETURNING alert.*
                 """,
-                (now, minimum_rank, max(1, min(limit, 500)), now, now),
+                (
+                    check_now,
+                    check_now,
+                    minimum_rank,
+                    max(1, min(limit, 500)),
+                    check_now,
+                    check_now,
+                ),
             ).fetchall()
         return tuple(_record(row) for row in rows)
 
@@ -889,6 +946,346 @@ class PostgresAlertStorage:
                 (aggregate_id, chat_id, message_id),
             )
 
+    def get_telegram_settings(self) -> TelegramSettingsRecord:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT enabled, min_severity, rate_limit, rate_window_seconds,
+                       timezone, updated_at, updated_by
+                FROM telegram_settings
+                WHERE id = 1
+                """
+            ).fetchone()
+        if row is None:
+            return TelegramSettingsRecord(
+                enabled=True,
+                min_severity=EventSeverity.HIGH,
+                rate_limit=20,
+                rate_window_seconds=60,
+                timezone="Asia/Ho_Chi_Minh",
+                updated_at=datetime.now(UTC),
+                updated_by=None,
+            )
+        return _settings_record(row)
+
+    def update_telegram_settings(
+        self,
+        enabled: bool | None = None,
+        min_severity: EventSeverity | str | None = None,
+        rate_limit: int | None = None,
+        rate_window_seconds: int | None = None,
+        timezone: str | None = None,
+        updated_by: str | None = None,
+    ) -> TelegramSettingsRecord:
+        severity_value = EventSeverity(min_severity).value if min_severity is not None else None
+        if rate_limit is not None and rate_limit < 1:
+            raise ValueError("rate_limit must be >= 1")
+        if rate_window_seconds is not None and rate_window_seconds < 1:
+            raise ValueError("rate_window_seconds must be >= 1")
+        clean_tz: str | None = None
+        if timezone is not None:
+            clean_tz = timezone.strip()
+            if not clean_tz or len(clean_tz) > 64:
+                raise ValueError("timezone must be 1..64 characters")
+        clean_actor = updated_by.strip()[:255] if updated_by is not None else None
+        now = datetime.now(UTC)
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                INSERT INTO telegram_settings (
+                    id, enabled, min_severity, rate_limit, rate_window_seconds,
+                    timezone, updated_at, updated_by
+                ) VALUES (
+                    1,
+                    COALESCE(%s, TRUE),
+                    COALESCE(%s, 'high'),
+                    COALESCE(%s, 20),
+                    COALESCE(%s, 60),
+                    COALESCE(%s, 'Asia/Ho_Chi_Minh'),
+                    %s,
+                    %s
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    enabled = COALESCE(%s, telegram_settings.enabled),
+                    min_severity = COALESCE(%s, telegram_settings.min_severity),
+                    rate_limit = COALESCE(%s, telegram_settings.rate_limit),
+                    rate_window_seconds = COALESCE(%s, telegram_settings.rate_window_seconds),
+                    timezone = COALESCE(%s, telegram_settings.timezone),
+                    updated_at = %s,
+                    updated_by = COALESCE(%s, telegram_settings.updated_by)
+                RETURNING enabled, min_severity, rate_limit, rate_window_seconds,
+                          timezone, updated_at, updated_by
+                """,
+                (
+                    enabled,
+                    severity_value,
+                    rate_limit,
+                    rate_window_seconds,
+                    clean_tz,
+                    now,
+                    clean_actor,
+                    enabled,
+                    severity_value,
+                    rate_limit,
+                    rate_window_seconds,
+                    clean_tz,
+                    now,
+                    clean_actor,
+                ),
+            ).fetchone()
+        if row is None:
+            raise StorageError("PostgreSQL did not return updated Telegram settings")
+        return _settings_record(row)
+
+    def list_telegram_mutes(
+        self, active_only: bool = True, now: datetime | None = None
+    ) -> tuple[TelegramRuleMute, ...]:
+        check_now = (now or datetime.now(UTC)).astimezone(UTC)
+        clauses: list[str] = []
+        params: list[Any] = []
+        if active_only:
+            clauses.append("muted_until > %s")
+            params.append(check_now)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT id, rule_key, target, reason, muted_by, muted_until, created_at
+                FROM telegram_rule_mutes
+                {where}
+                ORDER BY muted_until DESC, id DESC
+                """,
+                tuple(params),
+            ).fetchall()
+        return tuple(_mute_record(row) for row in rows)
+
+    def create_telegram_mute(
+        self,
+        rule_key: str,
+        muted_by: str,
+        muted_until: datetime,
+        target: str | None = None,
+        reason: str | None = None,
+    ) -> TelegramRuleMute:
+        clean_rule = rule_key.strip()[:128]
+        if not clean_rule:
+            raise ValueError("rule_key must not be empty")
+        clean_actor = muted_by.strip()[:255]
+        if not clean_actor:
+            raise ValueError("muted_by must not be empty")
+        until_utc = (
+            muted_until.astimezone(UTC) if muted_until.tzinfo else muted_until.replace(tzinfo=UTC)
+        )
+        now = datetime.now(UTC)
+        clean_target = target.strip()[:255] if target is not None and target.strip() else None
+        clean_reason = reason.strip()[:500] if reason is not None and reason.strip() else None
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                INSERT INTO telegram_rule_mutes (
+                    rule_key, target, reason, muted_by, muted_until, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id, rule_key, target, reason, muted_by, muted_until, created_at
+                """,
+                (clean_rule, clean_target, clean_reason, clean_actor, until_utc, now),
+            ).fetchone()
+        if row is None:
+            raise StorageError("PostgreSQL did not return the created Telegram mute")
+        return _mute_record(row)
+
+    def delete_telegram_mute(self, mute_id: int) -> bool:
+        with self._connect() as connection:
+            row = connection.execute(
+                "DELETE FROM telegram_rule_mutes WHERE id = %s RETURNING id",
+                (mute_id,),
+            ).fetchone()
+        return row is not None
+
+    def is_rule_muted(self, rule_key: str, now: datetime | None = None) -> bool:
+        clean_rule = rule_key.strip()
+        if not clean_rule:
+            return False
+        check_now = (now or datetime.now(UTC)).astimezone(UTC)
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT 1 FROM telegram_rule_mutes
+                WHERE rule_key = %s AND muted_until > %s
+                LIMIT 1
+                """,
+                (clean_rule, check_now),
+            ).fetchone()
+        return row is not None
+
+    def record_telegram_delivery(
+        self,
+        chat_id: str | int,
+        status: str,
+        alert_id: str | None = None,
+        direction: str = "outbound",
+        action: str = "notify",
+        message_id: int | None = None,
+        error: str | None = None,
+        created_at: datetime | None = None,
+    ) -> TelegramDeliveryLog:
+        clean_status = status.strip()[:64]
+        if not clean_status:
+            raise ValueError("status must not be empty")
+        ts = created_at or datetime.now(UTC)
+        ts_utc = ts.astimezone(UTC) if ts.tzinfo else ts.replace(tzinfo=UTC)
+        clean_error = error[:1000] if error is not None else None
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                INSERT INTO telegram_delivery_logs (
+                    alert_id, chat_id, direction, action, status, message_id, error, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id, alert_id, chat_id, direction, action, status,
+                          message_id, error, created_at
+                """,
+                (
+                    alert_id,
+                    str(chat_id),
+                    direction.strip()[:32] or "outbound",
+                    action.strip()[:64] or "notify",
+                    clean_status,
+                    message_id,
+                    clean_error,
+                    ts_utc,
+                ),
+            ).fetchone()
+        if row is None:
+            raise StorageError("PostgreSQL did not return the recorded Telegram delivery log")
+        return _delivery_log_record(row)
+
+    def list_telegram_deliveries(
+        self,
+        limit: int = 50,
+        status: str | None = None,
+        alert_id: str | None = None,
+    ) -> tuple[TelegramDeliveryLog, ...]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = %s")
+            params.append(status)
+        if alert_id is not None:
+            clauses.append("alert_id = %s")
+            params.append(alert_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(limit, 500)))
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT id, alert_id, chat_id, direction, action, status,
+                       message_id, error, created_at
+                FROM telegram_delivery_logs
+                {where}
+                ORDER BY created_at DESC, id DESC
+                LIMIT %s
+                """,
+                tuple(params),
+            ).fetchall()
+        return tuple(_delivery_log_record(row) for row in rows)
+
+    def get_telegram_delivery_stats(self, since: datetime | None = None) -> TelegramDeliveryStats:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if since is not None:
+            since_utc = since.astimezone(UTC) if since.tzinfo else since.replace(tzinfo=UTC)
+            clauses.append("created_at >= %s")
+            params.append(since_utc)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            row = connection.execute(
+                f"""
+                SELECT COUNT(*) AS total,
+                       COUNT(*) FILTER (WHERE status IN ('sent', 'delivered')) AS sent,
+                       COUNT(*) FILTER (WHERE status IN ('failed', 'error')) AS failed,
+                       COUNT(*) FILTER (
+                           WHERE status IN ('skipped', 'rate_limited', 'muted', 'disabled')
+                       ) AS skipped,
+                       MAX(created_at) AS last_delivery_at
+                FROM telegram_delivery_logs
+                {where}
+                """,
+                tuple(params),
+            ).fetchone()
+        if row is None:
+            return TelegramDeliveryStats(
+                total=0, sent=0, failed=0, skipped=0, last_delivery_at=None
+            )
+        return TelegramDeliveryStats(
+            total=int(row["total"]),
+            sent=int(row["sent"]),
+            failed=int(row["failed"]),
+            skipped=int(row["skipped"]),
+            last_delivery_at=row["last_delivery_at"],
+        )
+
+    def claim_telegram_sync_outbox(self, limit: int = 20) -> tuple[TelegramSyncOutboxItem, ...]:
+        safe_limit = max(1, min(limit, 200))
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                WITH pending AS (
+                    SELECT id
+                    FROM telegram_alert_sync_outbox
+                    WHERE processed_at IS NULL
+                    ORDER BY created_at ASC, id ASC
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT %s
+                )
+                UPDATE telegram_alert_sync_outbox AS outbox
+                SET attempts = outbox.attempts + 1
+                FROM pending
+                WHERE outbox.id = pending.id
+                RETURNING outbox.id, outbox.aggregate_id, outbox.status, outbox.actor,
+                          outbox.note, outbox.created_at, outbox.attempts, outbox.last_error
+                """,
+                (safe_limit,),
+            ).fetchall()
+        return tuple(_sync_outbox_record(row) for row in rows)
+
+    def mark_telegram_sync_processed(self, outbox_id: int, error: str | None = None) -> None:
+        with self._connect() as connection:
+            if error is None:
+                connection.execute(
+                    """
+                    UPDATE telegram_alert_sync_outbox
+                    SET processed_at = %s, last_error = NULL
+                    WHERE id = %s
+                    """,
+                    (datetime.now(UTC), outbox_id),
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE telegram_alert_sync_outbox
+                    SET last_error = %s
+                    WHERE id = %s
+                    """,
+                    (error[:1000], outbox_id),
+                )
+
+    def resolve_aggregate_id_prefix(self, prefix: str) -> str | None:
+        normalized = prefix.strip().lower()
+        if not _HEX_PREFIX_RE.fullmatch(normalized):
+            return None
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT aggregate_id
+                FROM aggregated_alerts
+                WHERE starts_with(aggregate_id, %s)
+                LIMIT 2
+                """,
+                (normalized,),
+            ).fetchall()
+        if len(rows) != 1:
+            return None
+        return str(rows[0]["aggregate_id"])
+
     def ready(self) -> bool:
         try:
             with self._connect() as connection:
@@ -923,4 +1320,55 @@ def _record(row: dict[str, Any]) -> AlertRecord:
         note=row["note"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+    )
+
+
+def _settings_record(row: dict[str, Any]) -> TelegramSettingsRecord:
+    return TelegramSettingsRecord(
+        enabled=bool(row["enabled"]),
+        min_severity=EventSeverity(str(row["min_severity"])),
+        rate_limit=int(row["rate_limit"]),
+        rate_window_seconds=int(row["rate_window_seconds"]),
+        timezone=str(row["timezone"]),
+        updated_at=row["updated_at"],
+        updated_by=row["updated_by"],
+    )
+
+
+def _mute_record(row: dict[str, Any]) -> TelegramRuleMute:
+    return TelegramRuleMute(
+        id=int(row["id"]),
+        rule_key=str(row["rule_key"]),
+        target=row["target"],
+        reason=row["reason"],
+        muted_by=str(row["muted_by"]),
+        muted_until=row["muted_until"],
+        created_at=row["created_at"],
+    )
+
+
+def _delivery_log_record(row: dict[str, Any]) -> TelegramDeliveryLog:
+    return TelegramDeliveryLog(
+        id=int(row["id"]),
+        alert_id=str(row["alert_id"]) if row["alert_id"] is not None else None,
+        chat_id=str(row["chat_id"]),
+        direction=str(row["direction"]),
+        action=str(row["action"]),
+        status=str(row["status"]),
+        message_id=int(row["message_id"]) if row["message_id"] is not None else None,
+        error=row["error"],
+        created_at=row["created_at"],
+    )
+
+
+def _sync_outbox_record(row: dict[str, Any]) -> TelegramSyncOutboxItem:
+    return TelegramSyncOutboxItem(
+        id=int(row["id"]),
+        aggregate_id=str(row["aggregate_id"]),
+        status=AlertLifecycleStatus(str(row["status"])),
+        actor=row["actor"],
+        note=row["note"],
+        created_at=row["created_at"],
+        attempts=int(row["attempts"]),
+        last_error=row["last_error"],
     )

@@ -10,6 +10,11 @@ from app.storage.base import (
     LogStorage,
     StorageError,
     StorageUnavailableError,
+    TelegramDeliveryLog,
+    TelegramDeliveryStats,
+    TelegramRuleMute,
+    TelegramSettingsRecord,
+    TelegramSyncOutboxItem,
 )
 from app.storage.loki import LokiLogStorage
 from app.storage.postgres import PostgresAlertStorage
@@ -26,4 +31,9 @@ __all__ = [
     "PostgresAlertStorage",
     "StorageError",
     "StorageUnavailableError",
+    "TelegramDeliveryLog",
+    "TelegramDeliveryStats",
+    "TelegramRuleMute",
+    "TelegramSettingsRecord",
+    "TelegramSyncOutboxItem",
 ]
