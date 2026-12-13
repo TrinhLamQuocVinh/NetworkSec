@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from aiogram import Bot, Dispatcher, Router
 from aiogram.client.default import DefaultBotProperties
@@ -22,9 +22,12 @@ from aiogram.exceptions import (
 from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardMarkup, Message
 
 from app.bot.notification_models import TelegramSendDeferred
-from app.bot.telegram import BotCommandHandler, PermanentTelegramError
+from app.bot.telegram import BotCommandHandler, PermanentTelegramError, redact_telegram_token
 from app.config import Settings
 from app.db import Database
+
+if TYPE_CHECKING:
+    from app.storage.base import AlertStateStorage
 
 LOGGER = logging.getLogger(__name__)
 ResultT = TypeVar("ResultT")
@@ -50,7 +53,8 @@ class AiogramGateway:
                 TelegramNotFound,
                 TelegramUnauthorizedError,
             ) as error:
-                raise PermanentTelegramError(str(error)) from None
+                token = getattr(self.bot, "token", None)
+                raise PermanentTelegramError(redact_telegram_token(str(error), token)) from None
             except TelegramRetryAfter as error:
                 if attempt == 3:
                     raise
@@ -141,9 +145,15 @@ class AiogramGateway:
 class AiogramBotRuntime:
     """Own the aiogram dispatcher while reusing the tested command service."""
 
-    def __init__(self, settings: Settings, database: Database) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        database: Database,
+        alert_storage: AlertStateStorage | None = None,
+    ) -> None:
         self.settings = settings
         self.database = database
+        self.alert_storage = alert_storage
         self.bot = Bot(
             token=settings.telegram_bot_token,
             default=DefaultBotProperties(
@@ -152,7 +162,9 @@ class AiogramBotRuntime:
             ),
         )
         self.gateway = AiogramGateway(self.bot)
-        self.commands = BotCommandHandler(settings, database, self.gateway)
+        self.commands = BotCommandHandler(
+            settings, database, self.gateway, alert_storage=alert_storage
+        )
         self.router = Router(name="networksec-telegram")
         self.router.message.register(self._message)
         self.router.callback_query.register(self._callback)

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import html
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.bot.notification_models import OspfNotification, OspfNotificationKind
 
@@ -53,13 +53,29 @@ def _safe(value: Any, fallback: str = "-", limit: int = 200) -> str:
     return "".join(chunks)
 
 
+_FALLBACK_ZONES = {
+    "UTC": UTC,
+    "Asia/Ho_Chi_Minh": timezone(timedelta(hours=7)),
+    "Asia/Bangkok": timezone(timedelta(hours=7)),
+}
+
+
+def _resolve_timezone(timezone_name: str) -> Any:
+    try:
+        return ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        if timezone_name in _FALLBACK_ZONES:
+            return _FALLBACK_ZONES[timezone_name]
+        raise
+
+
 def _local_time(value: Any, timezone_name: str) -> str:
-    text = str(value or "")
+    text = value.isoformat() if isinstance(value, datetime) else str(value or "")
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=UTC)
-        local = parsed.astimezone(ZoneInfo(timezone_name))
+        local = parsed.astimezone(_resolve_timezone(timezone_name))
         offset = local.strftime("%z")
         offset_label = f"UTC{offset[:3]}:{offset[3:]}" if offset else "UTC"
         return f"{local.strftime('%Y-%m-%d %H:%M:%S')} {offset_label}"
@@ -137,12 +153,67 @@ def format_alert(
     if recommendation:
         lines.append(f"Recommended: {_safe(recommendation, limit=800)}")
 
-    status = str(_pick(alert, "status", fallback="new"))
-    if status == "acknowledged" or bool(alert.get("acknowledged")):
-        actor = _safe(_pick(alert, "acknowledged_by", fallback="analyst"), limit=160)
-        lines.append(f"✅ Acknowledged by {actor}")
+    status = str(_pick(alert, "status", fallback="new")).lower()
+    if status == "resolved":
+        actor = _safe(
+            _pick(alert, "status_changed_by", "acknowledged_by", fallback="operator"),
+            limit=160,
+        )
+        changed_at = _pick(alert, "status_changed_at")
+        time_suffix = (
+            f" at {_safe(_local_time(changed_at, timezone_name), limit=120)}" if changed_at else ""
+        )
+        lines.append(f"🟢 Resolved by {actor}{time_suffix}")
+    elif status == "acknowledged" or bool(alert.get("acknowledged")):
+        actor = _safe(
+            _pick(alert, "acknowledged_by", "status_changed_by", fallback="analyst"),
+            limit=160,
+        )
+        ack_at = _pick(alert, "acknowledged_at", "status_changed_at")
+        time_suffix = (
+            f" at {_safe(_local_time(ack_at, timezone_name), limit=120)}" if ack_at else ""
+        )
+        lines.append(f"✅ Acknowledged by {actor}{time_suffix}")
+    if status in {"acknowledged", "resolved"} or bool(alert.get("acknowledged")):
+        note = _pick(alert, "note")
+        if note:
+            lines.append(f"Note: {_safe(note, limit=200)}")
 
     message = "\n".join(lines)
     if len(message) > TELEGRAM_TEXT_LIMIT:  # Defensive assertion for future field changes.
         raise ValueError("Telegram message field budgets exceed the platform limit")
     return message
+
+
+def alert_view_from_record(
+    alert: Any,
+    *,
+    catalog: Any | None = None,
+    language: str = "vi",
+) -> dict[str, Any]:
+    """Convert an AlertRecord into the dict shape consumed by format_alert."""
+    severity = alert.severity.value if hasattr(alert.severity, "value") else str(alert.severity)
+    status = alert.status.value if hasattr(alert.status, "value") else str(alert.status)
+    view: dict[str, Any] = {
+        "id": alert.aggregate_id,
+        "timestamp": alert.last_seen.isoformat(),
+        "severity": severity,
+        "device_name": alert.device_name,
+        "interface": alert.interface_name,
+        "rule_id": alert.rule_id,
+        "rule_description": alert.event_family.replace("_", " ").title(),
+        "event_count": alert.count,
+        "status": status,
+        "acknowledged_by": alert.acknowledged_by,
+        "acknowledged_at": alert.acknowledged_at.isoformat() if alert.acknowledged_at else None,
+        "status_changed_by": alert.status_changed_by,
+        "status_changed_at": (
+            alert.status_changed_at.isoformat() if alert.status_changed_at else None
+        ),
+        "note": alert.note,
+    }
+    if catalog is not None:
+        entry = catalog.match(alert.rule_id, [])
+        if entry is not None:
+            view["recommended_response"] = entry.recommended_response_for(language)
+    return view

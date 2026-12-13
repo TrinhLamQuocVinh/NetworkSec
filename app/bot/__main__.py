@@ -41,7 +41,7 @@ async def run() -> None:
 
     database = Database(settings.database_path)
     database.initialize()
-    runtime = AiogramBotRuntime(settings, database)
+    alert_storage: PostgresAlertStorage | None = None
     ospf_notifications = None
     if settings.postgres_dsn:
         alert_storage = PostgresAlertStorage(
@@ -50,6 +50,8 @@ async def run() -> None:
             connect_timeout=settings.postgres_connect_timeout_seconds,
         )
         alert_storage.migrate()
+    runtime = AiogramBotRuntime(settings, database, alert_storage=alert_storage)
+    if alert_storage is not None:
         notifications: NotificationWorker | AggregatedNotificationWorker = (
             AggregatedNotificationWorker(settings, alert_storage, runtime.gateway)
         )
