@@ -36,6 +36,25 @@ python -m pytest tests/integration/test_postgres_ospf_lifecycle.py tests/integra
 Kiểm thử socket TCP/UDP và container restart dùng các opt-in bên dưới. Chạy trên
 stack test riêng vì các test đó ghi event và restart processor.
 
+## Kiểm thử Telegram ChatOps & Control Plane (Migration 006)
+
+```bash
+python -m pytest tests/test_telegram_storage.py tests/test_telegram_bidirectional_sync.py tests/test_api_telegram.py
+```
+
+- `tests/test_telegram_storage.py`: kiểm tra SQL migration `006_telegram_control_plane.sql`, hợp đồng storage control-plane (`telegram_settings`, `telegram_rule_mutes`, `telegram_delivery_logs`, `telegram_alert_sync_outbox`) và trạng thái unavailable.
+- `tests/test_telegram_bidirectional_sync.py`: kiểm tra đồng bộ hai chiều Web <-> Telegram (`source='operator'` vs `source='telegram'`), giới hạn `callback_data <= 64` bytes, rate limit, mute rule và redact token với gateway giả lập.
+- `tests/test_api_telegram.py`: kiểm tra toàn bộ endpoint `/api/v1/telegram/*`, session + `X-CSRF-Token`, allowlist `ALLOWED_CHAT_IDS`, mask `chat_id` và redact token.
+
+### Trạng thái kiểm chứng & giới hạn hiện tại
+
+- Các bài kiểm thử trên chạy trên **giả lập** (in-memory/fake storage và mock Telegram gateway), không phát sinh kết nối thật tới `api.telegram.org`.
+- **Chưa kiểm chứng live (NOT RUN / pending trên môi trường đích):**
+  1. Chưa gọi `api.telegram.org` thật (gửi tin, sửa thẻ, nhận callback từ bot thật).
+  2. Chưa chạy migration `006_telegram_control_plane.sql` trên cơ sở dữ liệu PostgreSQL thật.
+  3. Chưa chạy đầy đủ các test/check phụ thuộc `psycopg`, `aiogram` và `mypy` trên `.venv` Windows khi các gói trong `requirements-dev.txt` chưa được cài đặt.
+- Trước khi chốt nghiệm thu live trên Ubuntu, cài đủ `python -m pip install -r requirements-dev.txt`, chạy lại `python -m mypy app`, chạy test tích hợp PostgreSQL với `NETWORKSEC_TEST_POSTGRES_DSN` và hoàn tất checklist Telegram live trong [hướng dẫn triển khai](deployment.md#điều-kiện-lab-và-checklist-nghiệm-thu-live).
+
 ## Phase 8 benchmark tests
 
 ```bash

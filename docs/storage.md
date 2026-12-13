@@ -77,7 +77,14 @@ Migration chạy lúc FastAPI lifespan và processor khởi động khi `POSTGRE
 
 `003_ospf_lifecycle.sql` được áp dụng sau hai migration `001` và `002` hiện hữu. Khi quay lại bản ứng dụng cũ, giữ schema và volume đã migrate. Bản cũ không hiểu revision, supersession và nguồn thay đổi status của Phase 3.
 
-Test PostgreSQL độc lập nằm ở `tests/integration/test_postgres_ospf_lifecycle.py`. Chạy với `NETWORKSEC_TEST_POSTGRES_DSN` trỏ tới database thử nghiệm có thể bỏ, và tài khoản được tạo schema. Mỗi test dùng một schema riêng. Test này chạy được với PostgreSQL riêng trên loopback.
+`006_telegram_control_plane.sql` mở rộng constraint nguồn thay đổi trạng thái trên `aggregated_alerts` và `alert_status_history` để nhận thêm `'telegram'`, đồng thời bổ sung các bảng control-plane và đồng bộ hai chiều:
+
+- `telegram_settings`: hàng singleton (`id = 1`) lưu cấu hình phi bí mật (`enabled`, `min_severity`, `rate_limit`, `rate_window_seconds`, `timezone`, `updated_at`, `updated_by`); tuyệt đối không lưu `TELEGRAM_BOT_TOKEN` hay `ALLOWED_CHAT_IDS`.
+- `telegram_rule_mutes`: quy tắc tắt âm có TTL (`rule_key`, `target`, `reason`, `muted_by`, `muted_until`).
+- `telegram_delivery_logs`: nhật ký giao nhận và đồng bộ Telegram (`alert_id`, `chat_id`, `direction`, `action`, `status`, `message_id`, `error`, `created_at`), có redact `bot<token>` ở tầng ứng dụng.
+- `telegram_alert_sync_outbox` + trigger `telegram_alert_sync_operator`: chỉ ghi outbox khi `alert_status_history` phát sinh bản ghi mới với `NEW.source = 'operator'` cho alert không thuộc `ospf_incidents` và đã có `telegram_message_state`, giúp đồng bộ Web -> Telegram mà tránh vòng lặp ping-pong với thao tác `source = 'telegram'`.
+
+Test PostgreSQL độc lập nằm ở `tests/integration/test_postgres_ospf_lifecycle.py`. Chạy với `NETWORKSEC_TEST_POSTGRES_DSN` trỏ tới database thử nghiệm có thể bỏ, và tài khoản được tạo schema. Mỗi test dùng một schema riêng. Test này chạy được với PostgreSQL riêng trên loopback. Lưu ý: `006_telegram_control_plane.sql` hiện mới kiểm chứng bằng unit test giả lập trong `tests/test_telegram_storage.py`, chưa chạy áp dụng thực tế trên PostgreSQL thật (xem [Testing runbook](testing.md#kiểm-thử-telegram-chatops--control-plane-migration-006)).
 
 ## Resource budget
 

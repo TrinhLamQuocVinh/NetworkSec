@@ -111,7 +111,10 @@ docker compose --profile notifications up -d --build bot
 ```
 
 `APP_URL` nên là URL Dashboard qua mạng mà người nhận có thể truy cập. Bot gửi một thẻ Down
-cho mỗi sự cố đủ ngưỡng và cập nhật thẻ sau xác nhận Full. Xem [hành vi gửi và retry](docs/dashboard_notifications.md).
+cho mỗi sự cố đủ ngưỡng, cập nhật thẻ sau xác nhận Full, hỗ trợ đồng bộ hai chiều với Dashboard
+và quản trị qua `/api/v1/telegram/*` (migration `006_telegram_control_plane.sql`). Xem
+[hành vi gửi và retry](docs/dashboard_notifications.md), [API Telegram](docs/api.md#get-apiv1telegramstatus)
+và [phạm vi kiểm thử hiện tại](docs/testing.md#kiểm-thử-telegram-chatops--control-plane-migration-006).
 
 ## Kiểm thử
 

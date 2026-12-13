@@ -53,7 +53,7 @@ docker compose exec -T processor python -m app.processor.healthcheck
 
 Đăng nhập Dashboard, xác nhận `/api/v1/storage/health` trả cả Loki và PostgreSQL
 `ready`. Healthcheck Compose của Loki kiểm tra cấu hình; `/ready` kiểm tra runtime.
-Các container ứng dụng áp dụng migration `001`–`005` theo thứ tự. Giữ checksum của
+Các container ứng dụng áp dụng migration `001`–`006` theo thứ tự. Giữ checksum của
 migration đã chạy. Nếu nâng cấp lỗi, giữ volumes, xem log đã khử dữ liệu nhạy cảm
 và dùng quy trình restore đã kiểm thử nếu cần.
 
@@ -94,6 +94,12 @@ docker compose --env-file .env --profile notifications up -d --build --wait bot
   không phát sinh incident hoặc transition trùng. Lặp một lần Down sau recovery để xác
   nhận incident mới. Nếu bật bot test đã duyệt, mỗi chat chỉ có một thẻ Down và thẻ đó
   được cập nhật khi recovery được xác nhận.
+- [ ] Nghiệm thu live Telegram ChatOps & migration `006_telegram_control_plane.sql` trên
+  PostgreSQL thật: xác nhận các bảng `telegram_settings`, `telegram_rule_mutes`,
+  `telegram_delivery_logs`, `telegram_alert_sync_outbox` và trigger `telegram_alert_sync_operator`
+  áp dụng sạch trong `schema_migrations`; kiểm tra `/api/v1/telegram/status`, gửi thử
+  `/api/v1/telegram/test` tới `api.telegram.org` thật trong chat đã duyệt và xác nhận đồng bộ
+  hai chiều ACK/Mute giữa Telegram và Dashboard không tạo vòng lặp.
 
 `tests/test_gns3_phase7.py` mô tả snapshot gốc tám node và bảy link. Kết quả snapshot
 chỉ xác nhận metadata đã lưu. [Runbook GNS3 gốc](../gns3/docs/phase7-syslog-integration.md)
