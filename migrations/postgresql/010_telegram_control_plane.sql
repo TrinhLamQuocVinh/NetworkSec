@@ -2,14 +2,18 @@ ALTER TABLE aggregated_alerts
     DROP CONSTRAINT IF EXISTS aggregated_alerts_status_change_source_check,
     ADD CONSTRAINT aggregated_alerts_status_change_source_check
         CHECK (status_change_source IN (
-            'system', 'operator', 'ospf_recovery', 'ospf_reassessment', 'telegram'
+            'system', 'operator', 'ospf_recovery', 'ospf_reassessment',
+            'interface_recovery', 'interface_reassessment', 'rule_recovery', 'rule_reassessment',
+            'telegram'
         ));
 
 ALTER TABLE alert_status_history
     DROP CONSTRAINT IF EXISTS alert_status_history_source_check,
     ADD CONSTRAINT alert_status_history_source_check
         CHECK (source IN (
-            'baseline', 'system', 'operator', 'ospf_recovery', 'ospf_reassessment', 'telegram'
+            'baseline', 'system', 'operator', 'ospf_recovery', 'ospf_reassessment',
+            'interface_recovery', 'interface_reassessment', 'rule_recovery', 'rule_reassessment',
+            'telegram'
         ));
 
 CREATE TABLE telegram_settings (
