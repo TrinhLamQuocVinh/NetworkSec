@@ -1,0 +1,26 @@
+https://soc.vnpt-lab.local {
+	tls /etc/caddy/certs/soc.vnpt-lab.local.pem /etc/caddy/certs/soc.vnpt-lab.local-key.pem
+
+	encode zstd gzip
+
+	handle /api/v1/* {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	handle /grafana* {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+}

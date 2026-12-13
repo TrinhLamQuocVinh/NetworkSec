@@ -1,0 +1,58 @@
+schema_version: "1.0"
+rules:
+  - id: interface-link-state
+    enabled: true
+    event_family: link_state
+    event_types:
+      - link_up
+      - link_down
+    group_by:
+      - device_name
+      - interface_name
+      - event_family
+    required_fields:
+      - device_name
+      - interface_name
+    window_seconds: 60
+    notification_cooldown_seconds: 300
+
+  - id: repeated-firewall-denies
+    enabled: true
+    event_family: firewall
+    event_types:
+      - acl_deny
+    group_by:
+      - device_name
+      - event_family
+    required_fields:
+      - device_name
+    window_seconds: 300
+    notification_cooldown_seconds: 60
+
+  - id: repeated-login-failures
+    enabled: true
+    event_family: auth_bruteforce
+    event_types:
+      - login_failure
+    group_by:
+      - device_name
+      - event_family
+    required_fields:
+      - device_name
+    window_seconds: 300
+    notification_cooldown_seconds: 60
+
+ospf:
+  enabled: true
+  scope: n4-2-lab
+  max_clock_skew_seconds: 300
+  links:
+    - id: r1-r2-transit
+      area: 0.0.0.0
+      endpoints:
+        - router_id: 192.0.2.1
+          device_name: R1
+          interface_name: ether3
+        - router_id: 192.0.2.2
+          device_name: R2
+          interface_name: ether4
