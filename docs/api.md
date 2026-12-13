@@ -108,6 +108,38 @@ operator chủ ý mở lại alert. Gửi lại cùng trạng thái không thêm
 
 Kiểm tra readiness Loki và PostgreSQL, trả `ok` khi cả hai sẵn sàng, nếu không trả `degraded`. Endpoint vẫn trả HTTP 200 để dashboard có thể hiển thị từng backend; healthcheck container chính vẫn dùng `/health`.
 
+### `GET /api/v1/telegram/status`
+
+Trả trạng thái control-plane của Telegram ChatOps (`enabled`, `mode`, `configured`, `bot_username`, `allowed_chat_count`, `allowed_chat_ids_masked`, `min_severity`, `rate_limit`, `rate_window_seconds`, `timezone`, `poll_active`, `last_delivery_at`, `last_error`, `stats`). Các `chat_id` luôn được mask (`***1234`, `-100***7890`) và không bao giờ trả `TELEGRAM_BOT_TOKEN`.
+
+### `PATCH /api/v1/telegram/settings`
+
+Cập nhật cấu hình vận hành Telegram (`enabled`, `min_severity`, `rate_limit` 1–1000, `rate_window_seconds` 1–3600, `timezone`) và ghi nhận `updated_by` từ session. Request từ chối các field ngoài schema (`extra="forbid"`, ví dụ `bot_token`, `allowed_chat_ids`) với HTTP `422`. Trả về `TelegramStatusResponse` đã cập nhật. Yêu cầu header `X-CSRF-Token`.
+
+### `POST /api/v1/telegram/test`
+
+Gửi tin nhắn kiểm tra tới `chat_id` tùy chọn (nếu truyền, bắt buộc nằm trong `ALLOWED_CHAT_IDS`, ngược lại trả `403`; nếu bỏ trống sẽ chọn chat đầu tiên hoặc trả `400` khi chưa cấu hình). Trả về `TelegramDeliveryRecord` (`id`, `status`, `mode`, `chat_id_masked`, `message_id`, `error`, `created_at`) và tự động redact mọi `bot<token>` trong `error`. Yêu cầu header `X-CSRF-Token`.
+
+### `POST /api/v1/telegram/alerts/{aggregate_id}/notify`
+
+Gửi mới hoặc cập nhật card Telegram của một aggregated alert (`64` hex lowercase) qua `alert_keyboard`, lưu `telegram_message_state` và ghi `telegram_delivery_logs` (`action="manual_notify"`). Trả `TelegramAlertNotifyResponse` (`alert_id`, `deliveries`), `404` nếu alert không tồn tại, `503` nếu PostgreSQL không khả dụng. Yêu cầu header `X-CSRF-Token`.
+
+### `GET /api/v1/telegram/mutes`
+
+Liệt kê các rule mute Telegram (`active_only` mặc định `true`). Mỗi item gồm `id`, `rule_key`, `scope` (`"rule"` hoặc `"target"`), `target`, `reason`, `muted_by`, `muted_until`, `created_at`.
+
+### `POST /api/v1/telegram/mutes`
+
+Tạo rule mute mới với `rule_key`, `duration_minutes` (`1..10080`), tùy chọn `reason` và `target`. Trả HTTP `201` với `TelegramMuteRecord`. Yêu cầu header `X-CSRF-Token`.
+
+### `DELETE /api/v1/telegram/mutes/{mute_id}`
+
+Xóa rule mute theo `mute_id`. Trả HTTP `200` (`{"deleted": true, "id": ...}`) hoặc `404` nếu không tìm thấy. Yêu cầu header `X-CSRF-Token`.
+
+### `GET /api/v1/telegram/deliveries`
+
+Truy vấn nhật ký giao nhận Telegram gần nhất (`limit` 1–500 mặc định 50, lọc tùy chọn theo `status` và `alert_id`). Trả `{items, total}` với `chat_id_masked` đã che và `error` đã redact token.
+
 ## OpenAPI
 
 FastAPI sinh OpenAPI tại `/openapi.json`. Swagger/ReDoc mặc định của framework có thể dùng trong môi trường phát triển đã đăng nhập, nhưng không nên expose public nếu chưa có reverse proxy, TLS và access policy.

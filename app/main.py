@@ -17,6 +17,7 @@ from app.config import BASE_DIR, Settings, get_settings
 from app.db import Database
 from app.logging_config import configure_logging
 from app.services.storage import StorageWriter
+from app.services.telegram_control import TelegramControlService, TelegramSender
 from app.storage.base import AlertStateStorage, LogStorage
 from app.storage.loki import LokiLogStorage
 from app.storage.postgres import PostgresAlertStorage
@@ -32,6 +33,7 @@ def create_app(
     *,
     log_storage: LogStorage | None = None,
     alert_storage: AlertStateStorage | None = None,
+    telegram_sender: TelegramSender | None = None,
 ) -> FastAPI:
     current = settings or get_settings()
     if not current.session_secret:
@@ -113,12 +115,18 @@ def create_app(
 
     templates = Jinja2Templates(directory=BASE_DIR / "app" / "templates")
     app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
+    telegram_control = TelegramControlService(
+        current,
+        alert_states,
+        sender=telegram_sender,
+    )
     app.include_router(create_router(database, current, templates, logs, alert_states))
-    app.include_router(create_api_router(logs, alert_states))
+    app.include_router(create_api_router(logs, alert_states, telegram_control=telegram_control))
     app.state.database = database
     app.state.log_storage = logs
     app.state.alert_storage = alert_states
     app.state.storage_writer = StorageWriter(logs, alert_states)
+    app.state.telegram_control = telegram_control
     app.state.settings = current
     return app
 
