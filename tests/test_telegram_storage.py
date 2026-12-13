@@ -51,7 +51,7 @@ from app.storage.postgres import PostgresAlertStorage
 from app.storage.unavailable import UnavailableAlertStorage
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
-MIGRATION_006 = Path("migrations/postgresql/006_telegram_control_plane.sql")
+MIGRATION_010 = Path("migrations/postgresql/010_telegram_control_plane.sql")
 AGGREGATE_A = "a" * 64
 AGGREGATE_B = "b" * 64
 
@@ -85,6 +85,8 @@ class FakeConnection:
         return False
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> FakeResult:
+        if sql.strip() == "SET TIME ZONE 'UTC'":
+            return FakeResult([])
         self.calls.append((sql, tuple(params)))
         rows = self._handler(sql, tuple(params), self.calls)
         return FakeResult(rows)
@@ -143,8 +145,8 @@ def _storage_with(
     return storage, connections
 
 
-def test_migration_006_schema_and_non_ping_pong_trigger() -> None:
-    sql = MIGRATION_006.read_text(encoding="utf-8")
+def test_migration_010_schema_and_non_ping_pong_trigger() -> None:
+    sql = MIGRATION_010.read_text(encoding="utf-8")
 
     # Required tables and singleton seed
     assert "CREATE TABLE telegram_settings" in sql
