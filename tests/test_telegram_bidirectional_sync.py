@@ -338,7 +338,7 @@ def _settings(tmp_path: Path, **overrides: Any) -> Settings:
         "database_path": tmp_path / "bot.db",
         "allowed_chat_ids": {1234},
         "minimum_severity": "high",
-        "app_url": "https://soc.example.com",
+        "app_url": "https://nem.example.com",
         "telegram_bot_token": FAKE_TOKEN,
     }
     defaults.update(overrides)
@@ -352,7 +352,7 @@ def _sqlite_db(tmp_path: Path) -> Database:
 
 
 def test_callback_data_obeys_64_byte_limit_and_keyboard_states() -> None:
-    new_kb = alert_keyboard({"id": ALERT_A, "status": "new"}, "https://soc.example.com/")
+    new_kb = alert_keyboard({"id": ALERT_A, "status": "new"}, "https://nem.example.com/")
     callbacks = [
         btn["callback_data"]
         for row in new_kb["inline_keyboard"]
@@ -363,7 +363,7 @@ def test_callback_data_obeys_64_byte_limit_and_keyboard_states() -> None:
     assert all(len(cb.encode("utf-8")) <= 64 for cb in callbacks)
     assert len(f"a:{ALERT_A[:32]}") == 34
     urls = [btn["url"] for row in new_kb["inline_keyboard"] for btn in row if "url" in btn]
-    assert urls == [f"https://soc.example.com/alerts/{ALERT_A}"]
+    assert urls == [f"https://nem.example.com/alerts/{ALERT_A}"]
 
     # Multibyte UTF-8 edge case still obeys <= 64 bytes
     utf8_kb = alert_keyboard({"id": "đ" * 40, "status": "new"}, "")
@@ -379,7 +379,7 @@ def test_callback_data_obeys_64_byte_limit_and_keyboard_states() -> None:
 
     # Acknowledged and resolved states omit Acknowledge button
     for terminal_status in ("acknowledged", "resolved"):
-        kb = alert_keyboard({"id": ALERT_A, "status": terminal_status}, "https://soc.example.com")
+        kb = alert_keyboard({"id": ALERT_A, "status": terminal_status}, "https://nem.example.com")
         cb_vals = [
             btn["callback_data"]
             for row in kb["inline_keyboard"]
@@ -522,9 +522,9 @@ async def test_operator_outbox_syncs_ack_and_resolve_and_handles_telegram_errors
     storage.alerts[ALERT_A] = _alert_record(
         ALERT_A,
         status=AlertLifecycleStatus.ACKNOWLEDGED,
-        acknowledged_by="soc-lead",
+        acknowledged_by="nem-lead",
         acknowledged_at=NOW + timedelta(minutes=3),
-        status_changed_by="soc-lead",
+        status_changed_by="nem-lead",
         status_changed_at=NOW + timedelta(minutes=3),
         note="Investigating SSH host",
     )
@@ -541,7 +541,7 @@ async def test_operator_outbox_syncs_ack_and_resolve_and_handles_telegram_errors
             id=1,
             aggregate_id=ALERT_A,
             status=AlertLifecycleStatus.ACKNOWLEDGED,
-            actor="soc-lead",
+            actor="nem-lead",
             note="Investigating SSH host",
             created_at=NOW,
             attempts=1,
@@ -565,7 +565,7 @@ async def test_operator_outbox_syncs_ack_and_resolve_and_handles_telegram_errors
     assert len(gateway.edited) == 2
     ack_edit = gateway.edited[0]
     assert ack_edit[1] == 901
-    assert "Acknowledged by soc-lead" in ack_edit[2]
+    assert "Acknowledged by nem-lead" in ack_edit[2]
     assert "UTC+07:00" in ack_edit[2]
     assert "Investigating SSH host" in ack_edit[2]
     assert ack_edit[3] is not None
@@ -589,7 +589,7 @@ async def test_operator_outbox_syncs_ack_and_resolve_and_handles_telegram_errors
             id=3,
             aggregate_id=ALERT_A,
             status=AlertLifecycleStatus.ACKNOWLEDGED,
-            actor="soc-lead",
+            actor="nem-lead",
             note=None,
             created_at=NOW,
             attempts=1,
@@ -610,7 +610,7 @@ async def test_operator_outbox_syncs_ack_and_resolve_and_handles_telegram_errors
             id=4,
             aggregate_id=ALERT_A,
             status=AlertLifecycleStatus.ACKNOWLEDGED,
-            actor="soc-lead",
+            actor="nem-lead",
             note=None,
             created_at=NOW,
             attempts=1,

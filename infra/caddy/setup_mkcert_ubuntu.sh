@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CERT_DIR="${SCRIPT_DIR}/certs"
-DOMAIN="${SOC_DOMAIN:-soc.vnpt-lab.local}"
+DOMAIN="${NEM_DOMAIN:-nem.vnpt-lab.local}"
 INSTALL_SYSTEM=false
 LAN_IP=""
 
@@ -63,4 +63,4 @@ echo "  2. Mobile devices (iPhone / Android over Wi-Fi):"
 echo "       - Install ${CERT_DIR}/rootCA.crt; on iOS also enable Settings > General > About > Certificate Trust Settings."
 echo "       - Use router DNS or dnsmasq on Ubuntu: address=/${DOMAIN}/<UBUNTU_LAN_IP>"
 echo "  3. Start Caddy on port 443:"
-echo "       SOC_CERT_DIR=\"${CERT_DIR}\" sudo -E caddy run --config \"${SCRIPT_DIR}/Caddyfile\""
+echo "       NEM_CERT_DIR=\"${CERT_DIR}\" sudo -E caddy run --config \"${SCRIPT_DIR}/Caddyfile\""

@@ -248,7 +248,7 @@ def _build_client(tmp_path: Path, *, service_token: str = SERVICE_TOKEN) -> Test
         api_bearer_token=service_token,
         telegram_bot_token="123456789:AAFakeSecretTokenValueForDualAuthTests",
         allowed_chat_ids={999881234},
-        app_url="https://soc.vnpt-lab.local",
+        app_url="https://nem.vnpt-lab.local",
     )
     app = create_app(
         settings,

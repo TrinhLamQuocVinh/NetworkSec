@@ -213,7 +213,7 @@ def test_get_and_update_telegram_settings(monkeypatch: pytest.MonkeyPatch) -> No
                     "rate_window_seconds": 30,
                     "timezone": "UTC",
                     "updated_at": NOW,
-                    "updated_by": "soc-lead",
+                    "updated_by": "nem-lead",
                 }
             ]
         return []
@@ -236,14 +236,14 @@ def test_get_and_update_telegram_settings(monkeypatch: pytest.MonkeyPatch) -> No
         rate_limit=10,
         rate_window_seconds=30,
         timezone="UTC",
-        updated_by="soc-lead",
+        updated_by="nem-lead",
     )
     assert updated.enabled is False
     assert updated.min_severity is EventSeverity.CRITICAL
     assert updated.rate_limit == 10
     assert updated.rate_window_seconds == 30
     assert updated.timezone == "UTC"
-    assert updated.updated_by == "soc-lead"
+    assert updated.updated_by == "nem-lead"
     assert "ON CONFLICT (id) DO UPDATE" in connections[-1].calls[0][0]
 
     with pytest.raises(ValueError):

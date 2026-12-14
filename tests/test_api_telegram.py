@@ -294,7 +294,7 @@ def _client(
         session_secret="test-session-secret-with-enough-entropy",
         telegram_bot_token=token,
         allowed_chat_ids=chat_ids,
-        app_url="https://soc.example.com",
+        app_url="https://nem.example.com",
     )
     app = create_app(
         settings,

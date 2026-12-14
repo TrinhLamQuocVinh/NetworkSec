@@ -1,9 +1,9 @@
-http://soc.vnpt-lab.local {
+http://nem.vnpt-lab.local {
 	redir https://{host}{uri} permanent
 }
 
-https://soc.vnpt-lab.local {
-	tls {$SOC_CERT_DIR:/etc/caddy/certs}/soc.vnpt-lab.local.pem {$SOC_CERT_DIR:/etc/caddy/certs}/soc.vnpt-lab.local-key.pem
+https://nem.vnpt-lab.local {
+	tls {$NEM_CERT_DIR:/etc/caddy/certs}/nem.vnpt-lab.local.pem {$NEM_CERT_DIR:/etc/caddy/certs}/nem.vnpt-lab.local-key.pem
 
 	encode zstd gzip
 

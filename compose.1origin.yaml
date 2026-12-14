@@ -1,8 +1,8 @@
 services:
   grafana:
     environment:
-      GF_SERVER_DOMAIN: soc.vnpt-lab.local
-      GF_SERVER_ROOT_URL: https://soc.vnpt-lab.local/grafana/
+      GF_SERVER_DOMAIN: nem.vnpt-lab.local
+      GF_SERVER_ROOT_URL: https://nem.vnpt-lab.local/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_COOKIE_SECURE: "true"
     healthcheck:
@@ -14,11 +14,11 @@ services:
 
   dashboard:
     environment:
-      APP_URL: https://soc.vnpt-lab.local
+      APP_URL: https://nem.vnpt-lab.local
       MOCK_MODE: "false"
-      TRUSTED_HOSTS: soc.vnpt-lab.local,127.0.0.1,localhost
-      FRONTEND_ORIGINS: https://soc.vnpt-lab.local
-      GRAFANA_PUBLIC_URL: https://soc.vnpt-lab.local/grafana/
+      TRUSTED_HOSTS: nem.vnpt-lab.local,127.0.0.1,localhost
+      FRONTEND_ORIGINS: https://nem.vnpt-lab.local
+      GRAFANA_PUBLIC_URL: https://nem.vnpt-lab.local/grafana/
       SESSION_HTTPS_ONLY: "true"
       API_BEARER_TOKEN: ${API_BEARER_TOKEN:-}
 
