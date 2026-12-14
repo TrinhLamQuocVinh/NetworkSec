@@ -46,9 +46,11 @@ fi
 
 # Gate 3: Grafana /api/health & NetworkSec /health
 GRAFANA_URL="http://${GRAFANA_BIND_HOST:-127.0.0.1}:${GRAFANA_PORT:-3000}/api/health"
+GRAFANA_SUBPATH_URL="http://${GRAFANA_BIND_HOST:-127.0.0.1}:${GRAFANA_PORT:-3000}/grafana/api/health"
 DASH_URL="http://${BIND_HOST:-127.0.0.1}:${DASHBOARD_PORT:-8000}/health"
-if curl -fsS --max-time 3 "${GRAFANA_URL}" >/dev/null 2>&1 && curl -fsS --max-time 3 "${DASH_URL}" >/dev/null 2>&1; then
-  pass "Grafana (${GRAFANA_URL}) & NetworkSec (${DASH_URL}) healthy"
+if (curl -fsS --max-time 3 "${GRAFANA_SUBPATH_URL}" >/dev/null 2>&1 || curl -fsS --max-time 3 "${GRAFANA_URL}" >/dev/null 2>&1) \
+  && curl -fsS --max-time 3 "${DASH_URL}" >/dev/null 2>&1; then
+  pass "Grafana & NetworkSec (${DASH_URL}) healthy"
 else
   fail "Grafana or NetworkSec /health unreachable"
 fi
@@ -105,6 +107,18 @@ if [[ -r /proc/meminfo ]]; then
   fi
 else
   warn "/proc/meminfo unavailable"
+fi
+
+# Gate 8: 1-Origin HTTPS TLS, PWA manifest/SW, and Grafana sub-path (when APP_URL is https://)
+if [[ "${APP_URL:-}" == https://* ]]; then
+  PUBLIC_BASE="${APP_URL%/}"
+  if curl -fsS --max-time 3 "${PUBLIC_BASE}/manifest.webmanifest" >/dev/null 2>&1 \
+    && curl -fsS --max-time 3 "${PUBLIC_BASE}/sw.js" >/dev/null 2>&1 \
+    && curl -fsS --max-time 3 "${PUBLIC_BASE}/grafana/api/health" >/dev/null 2>&1; then
+    pass "1-Origin HTTPS (${PUBLIC_BASE}) TLS chain, PWA manifest/sw.js & Grafana sub-path verified"
+  else
+    warn "1-Origin HTTPS (${PUBLIC_BASE}) incomplete (check Caddy/redesign on 8080/mkcert trust)"
+  fi
 fi
 
 echo "Summary: PASS=${PASS_COUNT} WARN=${WARN_COUNT} FAIL=${FAIL_COUNT}"

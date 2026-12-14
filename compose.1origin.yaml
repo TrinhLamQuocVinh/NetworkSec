@@ -4,10 +4,18 @@ services:
       GF_SERVER_DOMAIN: soc.vnpt-lab.local
       GF_SERVER_ROOT_URL: https://soc.vnpt-lab.local/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_COOKIE_SECURE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/grafana/api/health || wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   dashboard:
     environment:
       APP_URL: https://soc.vnpt-lab.local
+      MOCK_MODE: "false"
       TRUSTED_HOSTS: soc.vnpt-lab.local,127.0.0.1,localhost
       FRONTEND_ORIGINS: https://soc.vnpt-lab.local
       GRAFANA_PUBLIC_URL: https://soc.vnpt-lab.local/grafana/

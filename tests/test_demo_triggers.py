@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import yaml
+
 from app.parsers.dispatcher import parse_syslog
 from app.schemas.event import ParseStatus
 from app.services.correlation import CorrelationEngine
@@ -90,3 +92,42 @@ def test_demo_trigger_unauthorized_scan_and_login_failure_parse_and_aggregate(
     assert ssh_corr.matched and ssh_corr.alert is not None
     assert ssh_corr.alert.rule_id == "repeated-login-failures"
     assert ssh_corr.alert.device_name == "R1"
+
+
+def test_one_origin_caddy_nginx_and_compose_contracts() -> None:
+    caddy = Path("infra/caddy/Caddyfile").read_text(encoding="utf-8")
+    assert "http://soc.vnpt-lab.local" in caddy
+    assert "https://soc.vnpt-lab.local" in caddy
+    assert "{$SOC_CERT_DIR:/etc/caddy/certs}/soc.vnpt-lab.local.pem" in caddy
+    assert "Strict-Transport-Security" in caddy
+    assert "redir /grafana /grafana/ permanent" in caddy
+    assert "reverse_proxy 127.0.0.1:8000" in caddy
+    assert "reverse_proxy 127.0.0.1:3000" in caddy
+    assert "reverse_proxy 127.0.0.1:8080" in caddy
+
+    nginx = Path("infra/caddy/nginx-soc.vnpt-lab.local.conf").read_text(encoding="utf-8")
+    assert "listen 443 ssl http2;" in nginx
+    assert "Strict-Transport-Security" in nginx
+    assert "location = /grafana" in nginx
+    assert "proxy_pass http://127.0.0.1:8000;" in nginx
+    assert "proxy_pass http://127.0.0.1:3000;" in nginx
+    assert "proxy_pass http://127.0.0.1:8080;" in nginx
+
+    compose_override = yaml.safe_load(Path("compose.1origin.yaml").read_text(encoding="utf-8"))
+    dash_env = compose_override["services"]["dashboard"]["environment"]
+    graf_env = compose_override["services"]["grafana"]["environment"]
+    assert dash_env["APP_URL"] == "https://soc.vnpt-lab.local"
+    assert dash_env["MOCK_MODE"] == "false"
+    assert dash_env["SESSION_HTTPS_ONLY"] == "true"
+    assert dash_env["TRUSTED_HOSTS"] == "soc.vnpt-lab.local,127.0.0.1,localhost"
+    assert graf_env["GF_SERVER_ROOT_URL"] == "https://soc.vnpt-lab.local/grafana/"
+    assert graf_env["GF_SERVER_SERVE_FROM_SUB_PATH"] == "true"
+    assert graf_env["GF_SECURITY_COOKIE_SECURE"] == "true"
+
+    mkcert_script = Path("infra/caddy/setup_mkcert_ubuntu.sh").read_text(encoding="utf-8")
+    assert "rootCA.crt" in mkcert_script
+    assert "--install-system" in mkcert_script
+
+    preflight = Path("scripts/preflight_check.sh").read_text(encoding="utf-8")
+    assert "/grafana/api/health" in preflight
+    assert "/manifest.webmanifest" in preflight

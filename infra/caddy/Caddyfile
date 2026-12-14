@@ -1,7 +1,16 @@
+http://soc.vnpt-lab.local {
+	redir https://{host}{uri} permanent
+}
+
 https://soc.vnpt-lab.local {
-	tls /etc/caddy/certs/soc.vnpt-lab.local.pem /etc/caddy/certs/soc.vnpt-lab.local-key.pem
+	tls {$SOC_CERT_DIR:/etc/caddy/certs}/soc.vnpt-lab.local.pem {$SOC_CERT_DIR:/etc/caddy/certs}/soc.vnpt-lab.local-key.pem
 
 	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
 
 	handle /api/v1/* {
 		reverse_proxy 127.0.0.1:8000 {
@@ -10,7 +19,9 @@ https://soc.vnpt-lab.local {
 		}
 	}
 
-	handle /grafana* {
+	redir /grafana /grafana/ permanent
+
+	handle /grafana/* {
 		reverse_proxy 127.0.0.1:3000 {
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-Host {host}

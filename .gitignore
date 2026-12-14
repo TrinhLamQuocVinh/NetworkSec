@@ -64,6 +64,8 @@ gns3/host-settings/
 *.p12
 *.pfx
 *.key
+*.crt
+infra/caddy/certs/
 id_rsa
 id_ed25519
 credentials.json
