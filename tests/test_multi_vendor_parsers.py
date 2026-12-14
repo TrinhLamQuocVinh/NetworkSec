@@ -106,6 +106,34 @@ def test_mikrotik_login_failure_fixtures(
     )
 
 
+@pytest.mark.parametrize(
+    "raw_message",
+    [
+        (
+            "<131>2026-10-26T12:01:07Z R1 system,error,critical "
+            "login failure for user admin from 203.0.113.45 via ssh"
+        ),
+        (
+            "2026-10-26T12:01:07Z R1 system,error,critical "
+            "login failure for user admin from 203.0.113.45 via ssh"
+        ),
+    ],
+)
+def test_mikrotik_remote_syslog_login_failure(raw_message: str) -> None:
+    event = parsed(raw_message, source_host="127.0.0.1")
+
+    assert event.vendor is EventVendor.MIKROTIK
+    assert event.product == "RouterOS"
+    assert event.device_name == "R1"
+    assert event.event_type is EventType.LOGIN_FAILURE
+    assert event.severity is EventSeverity.CRITICAL
+    assert event.outcome is EventOutcome.FAILURE
+    assert event.username == "admin"
+    assert str(event.source_ip) == "203.0.113.45"
+    assert event.auth_method == "ssh"
+    assert event.timestamp == datetime(2026, 10, 26, 12, 1, 7, tzinfo=UTC)
+
+
 @pytest.mark.parametrize("line_number", [0, 2])
 def test_pfsense_acl_deny_fixtures(line_number: int) -> None:
     raw_message = fixture_lines("pfsense-opnsense.log")[line_number]
