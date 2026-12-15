@@ -1,4 +1,4 @@
-.PHONY: install up up-notifications down logs seed scenario test test-e2e test-syslog-integration test-processor-integration lint format build run compose-validate syslog-up syslog-generate syslog-replay benchmark-local benchmark-compose
+.PHONY: install up up-notifications down lab-up lab-down logs seed scenario test test-e2e test-syslog-integration test-processor-integration lint format build run compose-validate syslog-up syslog-generate syslog-replay benchmark-local benchmark-compose
 
 NAME ?= ssh_bruteforce
 DURATION ?= 60
@@ -16,6 +16,12 @@ up-notifications:
 
 down:
 	docker compose down
+
+lab-up:
+	./scripts/lab-up.sh
+
+lab-down:
+	./scripts/lab-down.sh
 
 logs:
 	docker compose logs -f --tail=200

@@ -1,0 +1,14 @@
+[Unit]
+Description=Persistent GNS3 TAP interface (gns3-tap) and VNPT lab static route
+After=network-pre.target
+Before=network-online.target docker.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/gns3-tap-setup.sh up
+ExecStop=/usr/local/sbin/gns3-tap-setup.sh down
+
+[Install]
+WantedBy=multi-user.target
