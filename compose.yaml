@@ -145,10 +145,12 @@ services:
       <<: *common-environment
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ALLOWED_CHAT_IDS: ${ALLOWED_CHAT_IDS:-}
       APP_ENV: production
       APP_NAME: ${APP_NAME:-Network Event Management}
       APP_URL: ${APP_URL:-http://localhost:8000}
       API_SESSION_SECONDS: ${API_SESSION_SECONDS:-3600}
+      API_BEARER_TOKEN: ${API_BEARER_TOKEN:-}
       BIND_HOST: ${BIND_HOST:-127.0.0.1}
       CORRELATION_RULES_PATH: /app/config/correlation_rules.yaml
       DEVICE_SILENT_MINUTES: ${DEVICE_SILENT_MINUTES:-15}
@@ -160,11 +162,16 @@ services:
       GRAFANA_VARIABLE_MAPPING: ${GRAFANA_VARIABLE_MAPPING:-device=device,device_id=device_id,severity=severity,category=category,incident=incident}
       LOKI_URL: http://loki:3100
       LOKI_TIMEOUT_SECONDS: ${LOKI_TIMEOUT_SECONDS:-5}
+      MAX_MESSAGES_PER_MINUTE: ${MAX_MESSAGES_PER_MINUTE:-20}
       POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
       POSTGRES_DSN: "host=postgres port=5432 dbname=${POSTGRES_DB:-networksec} user=${POSTGRES_USER:-networksec} password=${POSTGRES_PASSWORD:-}"
       POSTGRES_MIGRATIONS_PATH: /app/migrations/postgresql
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
       SESSION_SECRET: ${SESSION_SECRET:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_MIN_SEVERITY: ${TELEGRAM_MIN_SEVERITY:-medium}
+      TELEGRAM_RATE_WINDOW_SECONDS: ${TELEGRAM_RATE_WINDOW_SECONDS:-60}
+      TELEGRAM_TIMEZONE: ${TELEGRAM_TIMEZONE:-Asia/Ho_Chi_Minh}
       TOPOLOGY_CONFIG_PATH: ${TOPOLOGY_CONFIG_PATH:-/app/config/topology.yaml}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
     depends_on:

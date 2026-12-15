@@ -9,7 +9,7 @@ import logging
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from app.bot.formatter import alert_view_from_record, format_alert
 from app.bot.telegram import PermanentTelegramError, alert_keyboard, redact_telegram_token
@@ -330,8 +330,9 @@ class TelegramControlService:
             except StorageUnavailableError:
                 last_error = last_error or "PostgreSQL is unavailable"
 
+        mode: Literal["live", "paused", "unconfigured"]
         if not configured:
-            mode: str = "unconfigured"
+            mode = "unconfigured"
         elif runtime.enabled:
             mode = "live"
         else:
@@ -340,7 +341,7 @@ class TelegramControlService:
         chat_ids = sorted(self.settings.allowed_chat_ids)
         return TelegramStatusResponse(
             enabled=runtime.enabled,
-            mode=mode,  # type: ignore[arg-type]
+            mode=mode,
             configured=configured,
             bot_username=self.bot_username if configured else None,
             allowed_chat_count=len(chat_ids),
