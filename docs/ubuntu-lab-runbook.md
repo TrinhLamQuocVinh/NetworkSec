@@ -83,12 +83,76 @@ Kết quả đạt chuẩn: **`Summary: PASS=8 WARN=0 FAIL=0`** và 7/7 containe
 
 ### 2. Tắt hệ thống an toàn (Stop)
 
-```bash
-cd <NETWORKSEC_DIR>
-./scripts/lab-down.sh --1origin
-```
+Tùy vào nhu cầu (tạm nghỉ cuối ngày hay giải phóng toàn bộ RAM/cổng mạng trước khi tắt máy hoặc VM), chọn một trong 3 cách dưới đây:
 
-> **Cảnh báo:** Không dùng `docker compose down -v` vì tùy chọn `-v` sẽ xóa toàn bộ dữ liệu PostgreSQL, Loki và Grafana. Mặc định `lab-down.sh` giữ lại interface `gns3-tap` (nếu có) để GNS3 không bị mất kết nối; nếu muốn hạ luôn `gns3-tap` (chỉ làm sau khi đã tắt GNS3), chạy `./scripts/lab-down.sh --1origin --with-tap`.
+#### Cách 1 — Tắt nhanh hằng ngày (giữ dịch vụ nền `systemd` để lần sau bật lại nhanh)
+
+1. **Bước S1 — Dừng toàn bộ Docker containers (giữ nguyên dữ liệu volume):**
+   ```bash
+   cd <NETWORKSEC_DIR>
+   # Nếu đang chạy 1-Origin HTTPS (compose.1origin.yaml):
+   ./scripts/lab-down.sh --1origin
+
+   # Nếu chỉ chạy compose.yaml mặc định (không 1-Origin):
+   ./scripts/lab-down.sh
+   ```
+2. **Bước S2 — Dừng các node trong GNS3:**
+   Trong GNS3 GUI, bấm **Stop all nodes** và đợi pfSense, MikroTik dừng hoàn toàn trước khi đóng GNS3 (tránh tắt nóng gây lỗi filesystem của đĩa ảo).
+3. **Bước S3 — Xác nhận không còn container chạy ngầm:**
+   ```bash
+   docker compose -f compose.yaml -f compose.1origin.yaml ps
+   ```
+
+#### Cách 2 — Tắt toàn bộ hệ thống (giải phóng hết RAM, cổng `80/443/53/8080` hoặc trước khi tắt máy/VM)
+
+1. **Dừng Docker stack:**
+   ```bash
+   cd <NETWORKSEC_DIR>
+   ./scripts/lab-down.sh --1origin
+   ```
+2. **Dừng toàn bộ lab GNS3:**
+   Trong GNS3 GUI chọn **Stop all nodes** rồi đóng GNS3. Nếu dùng **GNS3 VM** trên VMware/VirtualBox, shut down GNS3 VM sau khi các node đã dừng hẳn.
+3. **Dừng các dịch vụ `systemd` trên Ubuntu:**
+   ```bash
+   # Dừng giao diện web redesign (nhả cổng 8080)
+   systemctl --user stop nem-redesign.service
+
+   # Dừng Caddy (cổng 80/443) và LAN DNS (cổng 53)
+   sudo systemctl stop caddy.service nem-lan-dns.service
+
+   # CHỈ dành cho Ubuntu Bare-Metal + GNS3 Native KVM (bỏ qua trên VMware/VirtualBox VM):
+   sudo systemctl stop gns3-tap.service
+   # (Hoặc gộp bước 1 + hạ gns3-tap sau khi đã tắt GNS3: ./scripts/lab-down.sh --1origin --with-tap)
+   ```
+   *(Tùy chọn: nếu muốn tắt luôn chế độ tự khởi động khi boot Ubuntu, thay `stop` bằng `disable --now` cho `caddy.service`, `gns3-tap.service`, `nem-redesign.service`, và chạy `sudo ./scripts/setup-lan-dns.sh --stop`.)*
+4. **Kiểm tra xác nhận hệ thống đã tắt sạch:**
+   ```bash
+   docker compose -f compose.yaml -f compose.1origin.yaml ps
+   systemctl is-active caddy.service nem-lan-dns.service gns3-tap.service || true
+   systemctl --user is-active nem-redesign.service || true
+   ```
+
+#### Cách 3 — Tắt riêng từng thành phần khi cần
+
+- **Chỉ tắt Telegram Bot** (dừng container `bot` và đưa `redesign` về chế độ mô phỏng):
+  ```bash
+  cd <NETWORKSEC_DIR>
+  ./scripts/configure-telegram.sh --disable
+  ```
+- **Chỉ tắt LAN DNS** (dừng & vô hiệu hóa `nem-lan-dns.service`, nhả cổng `53`):
+  ```bash
+  cd <NETWORKSEC_DIR>
+  sudo ./scripts/setup-lan-dns.sh --stop
+  ```
+- **Chỉ tắt giao diện web `redesign`** (giữ backend & collector chạy nền):
+  ```bash
+  systemctl --user stop nem-redesign.service
+  ```
+
+> **Cảnh báo an toàn dữ liệu:**
+> - **Tuyệt đối không** dùng `docker compose down -v` vì tùy chọn `-v` sẽ xóa toàn bộ dữ liệu PostgreSQL, Loki, Grafana và hàng đợi spool `rsyslog`.
+> - Luôn bấm **Stop all nodes** trong GNS3 **trước** khi dừng `gns3-tap.service` (hoặc chạy `./scripts/lab-down.sh --1origin --with-tap`) để tránh mất kết nối đột ngột hoặc hỏng trạng thái guest.
+> - Trên môi trường VM ảo hóa (VMware/VirtualBox + GNS3 VM), không cần thao tác `gns3-tap`.
 
 ---
 
