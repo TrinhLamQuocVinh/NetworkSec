@@ -25,7 +25,7 @@ Tài liệu này tổng hợp quy trình vận hành hằng ngày, cài đặt l
   - `caddy.service`: reverse proxy 1-Origin HTTPS (`*:80`, `*:443` → `https://nem.vnpt-lab.local`).
   - `nem-lan-dns.service`: DNS LAN nhẹ qua `/usr/sbin/dnsmasq`, bind **riêng** vào `<LAN_IP>:53` để phân giải `nem.vnpt-lab.local` cho điện thoại/laptop cùng Wi-Fi mà không xung đột với `systemd-resolved` (`127.0.0.53:53`).
 - **User unit (chạy nền theo user):**
-  - `nem-redesign.service` (`~/.config/systemd/user/nem-redesign.service`): chạy `uvicorn app.main:app` tại `127.0.0.1:8080`.
+  - `nem-redesign.service` (`~/.config/systemd/user/nem-redesign.service`): nạp `EnvironmentFile=<REDESIGN_DIR>/.env` và chạy `.venv/bin/python run.py` tại `127.0.0.1:8080` (sau reverse proxy Caddy).
 
 ### 7 Docker containers (`compose.yaml` + `compose.1origin.yaml` + `--profile notifications`)
 - `postgres`: PostgreSQL 17 (`127.0.0.1:5432`)
@@ -183,13 +183,56 @@ Tùy vào nhu cầu (tạm nghỉ cuối ngày hay giải phóng toàn bộ RAM/
    python3 -m venv .venv
    .venv/bin/pip install -r requirements.txt
    ```
-2. Cấu hình `<REDESIGN_DIR>/.env` (`chmod 600 .env`):
-   - `UPSTREAM_API_URL=http://127.0.0.1:8000/api/v1`
-   - `UPSTREAM_API_TOKEN` khớp `API_BEARER_TOKEN` bên `<NETWORKSEC_DIR>/.env`
-   - `HOST=127.0.0.1`, `PORT=8080`
-   - `TELEGRAM_POLLING_ENABLED=false` (bắt buộc để không tranh polling với container `bot`)
-3. Kích hoạt systemd user service:
+2. Cấu hình `<REDESIGN_DIR>/.env` (`chmod 600 .env`). Vì `redesign` không tự đọc `.env` qua `python-dotenv` và chế độ `ENV=production` kiểm tra fail-closed ngay lúc khởi động, hãy khai báo đầy đủ các biến sau (sinh `AUTH_SECRET_KEY` tối thiểu 32 ký tự bằng `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`):
+   ```dotenv
+   ENV=production
+   DEMO_MODE=false
+   HOST=127.0.0.1
+   PORT=8080
+   FORWARDED_ALLOW_IPS=127.0.0.1
+
+   AUTH_SECRET_KEY=<chuoi-ngau-nhien-toi-thieu-32-ky-tu>
+   AUTH_COOKIE_SECURE=true
+   WEBAUTHN_RP_ID=nem.vnpt-lab.local
+   WEBAUTHN_ORIGINS=https://nem.vnpt-lab.local
+
+   FIXTURE_PROFILE=gns3
+   API_BASE_URL=https://nem.vnpt-lab.local/api/v1
+   UPSTREAM_API_URL=http://127.0.0.1:8000/api/v1
+   UPSTREAM_API_TOKEN=<khop-voi-API_BEARER_TOKEN-ben-NetworkSec>
+
+   TELEGRAM_MODE=live
+   TELEGRAM_POLLING_ENABLED=false
+   TELEGRAM_APP_URL=https://nem.vnpt-lab.local
+   ```
+   *(Lưu ý: `TELEGRAM_POLLING_ENABLED=false` là bắt buộc để không tranh `getUpdates` với container `bot`.)*
+3. Tạo ít nhất một tài khoản quản trị bền vững (vì `DEMO_MODE=false` tắt tài khoản demo):
    ```bash
+   cd <REDESIGN_DIR>
+   .venv/bin/python scripts/manage_auth.py create admin --role admin
+   ```
+4. Tạo file user unit `~/.config/systemd/user/nem-redesign.service` (thay `<REDESIGN_DIR>` bằng đường dẫn tuyệt đối thực tế, ví dụ `/home/<USER>/Projects/redesign`). Bắt buộc chạy qua `run.py` (không gọi `uvicorn app.main:app` trực tiếp) để giữ `HOST`, `PORT`, `proxy_headers=True`, `forwarded_allow_ips` và tự tắt `reload` khi `ENV=production`:
+   ```ini
+   [Unit]
+   Description=Network Event Management Redesign UI (127.0.0.1:8080)
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=<REDESIGN_DIR>
+   EnvironmentFile=<REDESIGN_DIR>/.env
+   ExecStart=<REDESIGN_DIR>/.venv/bin/python run.py
+   Restart=on-failure
+   RestartSec=3
+
+   [Install]
+   WantedBy=default.target
+   ```
+5. Bật `linger` cho user (để service không bị tắt khi khóa màn hình hoặc đóng SSH lúc demo qua LAN/iPhone) và kích hoạt systemd user service:
+   ```bash
+   chmod 600 <REDESIGN_DIR>/.env
+   sudo loginctl enable-linger "$USER"
    systemctl --user daemon-reload
    systemctl --user enable --now nem-redesign.service
    systemctl --user status nem-redesign.service --no-pager
