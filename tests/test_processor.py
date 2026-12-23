@@ -132,9 +132,26 @@ async def test_ospf_transitions_reach_event_storage_through_the_worker(tmp_path:
     assert not alerts.alerts
 
 
+@pytest.mark.parametrize(
+    ("response_body", "reason"),
+    [
+        (
+            "entry too far behind, entry timestamp is: 2026-11-23T12:00:03Z, "
+            "oldest acceptable timestamp is: 2026-11-23T13:45:42Z",
+            "loki_entry_too_far_behind",
+        ),
+        (
+            "entry for stream '{job=\"network-events\"}' has timestamp too old: "
+            "2026-11-23T12:00:03Z, oldest acceptable timestamp is: 2026-12-01T00:00:00Z",
+            "loki_entry_too_old",
+        ),
+    ],
+)
 @pytest.mark.asyncio
 async def test_loki_rejected_late_telemetry_preserves_evidence_and_drains_spool(
     tmp_path: Path,
+    response_body: str,
+    reason: str,
 ) -> None:
     fixture = Path("fixtures/logs/mikrotik-ospf-dual-synthetic.log")
     raw = fixture.read_text(encoding="utf-8").splitlines()[3]
@@ -150,11 +167,7 @@ async def test_loki_rejected_late_telemetry_preserves_evidence_and_drains_spool(
         event_type = json.loads(request.content)["streams"][0]["stream"]["event_type"]
         event_types.append(event_type)
         if event_type == EventType.ROUTING_NEIGHBOR_STATE_CHANGE:
-            return httpx.Response(
-                400,
-                text="entry too far behind, entry timestamp is: 2026-11-23T12:00:03Z, "
-                "oldest acceptable timestamp is: 2026-11-23T13:45:42Z",
-            )
+            return httpx.Response(400, text=response_body)
         return httpx.Response(204)
 
     alerts = RecordingAlerts()
@@ -167,7 +180,7 @@ async def test_loki_rejected_late_telemetry_preserves_evidence_and_drains_spool(
             "SELECT reason, record FROM processor_dead_letters"
         ).fetchone()
         checkpoint = connection.execute("SELECT byte_offset FROM processor_checkpoints").fetchone()
-    assert tuple(dead_letter) == ("loki_entry_too_far_behind", late_record)
+    assert tuple(dead_letter) == (reason, late_record)
     assert checkpoint["byte_offset"] == len(records)
     assert event_types == [EventType.ROUTING_NEIGHBOR_STATE_CHANGE, EventType.LINK_DOWN]
     assert len(alerts.alerts) == 1
@@ -452,6 +465,29 @@ async def test_partial_record_waits_for_newline_without_checkpoint(tmp_path: Pat
     with spool.open("ab") as destination:
         destination.write(b"\n")
     assert await worker.process_once() is True
+
+
+@pytest.mark.asyncio
+async def test_oversized_partial_record_waits_for_the_rest_of_the_line(tmp_path: Path) -> None:
+    partial = b"x" * (MAX_ENVELOPE_BYTES + 100)
+    spool = tmp_path / "processor.jsonl"
+    spool.write_bytes(partial)
+    worker = _worker(tmp_path, RecordingLogs(), RecordingAlerts())
+
+    assert await worker.process_once() is False
+    with worker.state.connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM processor_checkpoints").fetchone()[0] == 0
+
+    oversized = partial + b"end\n"
+    with spool.open("ab") as destination:
+        destination.write(b"end\n" + _envelope(1))
+    await _drain(_worker(tmp_path, RecordingLogs(), RecordingAlerts()), 2)
+
+    with worker.state.connect() as connection:
+        rows = connection.execute(
+            "SELECT reason, start_offset, end_offset FROM processor_dead_letters"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [("envelope_too_large", 0, len(oversized))]
 
 
 @pytest.mark.asyncio

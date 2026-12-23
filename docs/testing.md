@@ -9,6 +9,10 @@ python -m mypy app
 python -m pytest -m "not e2e and not syslog_integration and not storage_integration and not processor_integration"
 ```
 
+The fast checks use Python 3.12 and do not start services. On Ubuntu, `make lint test`
+runs the same checks in `.venv`. The CI workflow validates all profiles and runs the
+integration markers in an isolated Compose project on its Ubuntu runner.
+
 ## Kiểm thử OSPF
 
 Fast checks dùng fixture mô phỏng và bao phủ parser hai vendor, tương thích schema,
@@ -48,33 +52,46 @@ trace count bằng processed count và chart không được tạo từ row chư
 
 ## Docker integration
 
-Không chạy trên workstation thiếu Docker. Trên Ubuntu:
+Chạy trên Docker Engine với dữ liệu thử nghiệm và dùng project riêng. Tạo một env file
+riêng từ tên biến trong `.env.example`, đặt thông tin đăng nhập test ngẫu nhiên và chọn
+port loopback chưa dùng cho PostgreSQL, Loki, Grafana, API và cả hai giao thức Syslog.
+Đặt `NETWORKSEC_APP_IMAGE` thành một tag riêng để lần build không đổi tag của stack khác.
+Kiểm tra `docker compose ls --all` và `docker compose ps --all` trước khi chạy.
 
 ```bash
+export COMPOSE_PROJECT_NAME=networksec-test
+export COMPOSE_ENV_FILES=/path/to/protected/test.env
 docker compose config --quiet
-docker compose up -d --wait rsyslog
-RUN_SYSLOG_INTEGRATION=1 python -m pytest -m syslog_integration tests/integration
-python -m app.benchmark --mode compose --duration 10 --repetitions 3
+docker compose up -d --build --wait --wait-timeout 180
+python -m scripts.verify_deployment
+docker compose exec -T processor python -m app.processor.healthcheck
 ```
+
+Với port khác mặc định, truyền `--api-port`, `--loki-port` và `--grafana-port` vào smoke
+script. Export `SYSLOG_TCP_PORT` và `SYSLOG_UDP_PORT` trong shell chạy pytest khi đổi
+port Syslog. Compose tự đọc env file, còn Python test đọc environment của shell.
+Trên Windows, đặt các biến tương ứng bằng `$env:TEN_BIEN` và gọi Python từ `.venv`.
 
 Storage integration cần PostgreSQL/Loki healthy và environment đã bảo vệ:
 
 ```bash
-RUN_STORAGE_INTEGRATION=1 python -m pytest -m storage_integration
+RUN_STORAGE_INTEGRATION=1 RUN_SYSLOG_INTEGRATION=1 RUN_PROCESSOR_INTEGRATION=1 \
+  python -m pytest -m 'syslog_integration or storage_integration or processor_integration' \
+  tests/integration
 ```
 
-Full pipeline integration cần toàn bộ stack healthy. Test gửi 50 event, restart processor (không xóa
-volume), gửi 50 event còn lại, xác minh aggregate `count=100`, Loki/raw trace, replay idempotency và
-notification claim không lặp. Nạp `POSTGRES_DSN` từ environment bảo vệ, không ghi DSN vào command log:
+Nạp `POSTGRES_DSN`, `NETWORKSEC_TEST_POSTGRES_DSN`, `LOKI_URL` và
+`NETWORKSEC_TEST_LOKI_URL` từ môi trường thử nghiệm đã bảo vệ. Có thể dùng DSN không
+chứa password cùng `PGPASSWORD` trong môi trường test. Full pipeline test gửi 50 event,
+đợi checkpoint rồi restart processor với volume cũ. Test gửi 50 event còn lại, xác minh
+aggregate `count=100` và Loki/raw trace, rồi đợi checkpoint cho toàn bộ lượt replay trước
+khi kiểm tra idempotency và notification claim. Gateway Telegram là test double.
 
 ```bash
-docker compose up -d --build --wait
-RUN_PROCESSOR_INTEGRATION=1 python -m pytest -m processor_integration tests/integration
+docker compose stop --timeout 10
 ```
 
-Test này chưa được chạy trên workstation nếu Docker không sẵn có; skipped/NOT RUN không được báo PASS.
-
-Không dùng `docker compose down -v`; raw spool và database là evidence/recovery state.
+`stop` giữ nguyên raw spool và database phục vụ đối chiếu hoặc replay.
 
 ## Grafana browser smoke test
 

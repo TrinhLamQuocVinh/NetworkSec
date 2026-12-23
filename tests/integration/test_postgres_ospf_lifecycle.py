@@ -40,6 +40,8 @@ from app.storage.loki import LokiLogStorage
 from app.storage.postgres import PostgresAlertStorage
 from app.web.auth import hash_password
 
+pytestmark = pytest.mark.storage_integration
+
 MIGRATIONS = Path("migrations/postgresql")
 BASE_TIME = datetime(2026, 11, 23, 12, tzinfo=UTC)
 FIXTURES = Path("fixtures/logs")

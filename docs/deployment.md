@@ -17,11 +17,11 @@ Với deployment đang chạy, giữ tên Compose project, cấu hình và named
 
 | Thành phần | Biến và giá trị triển khai |
 |---|---|
-| PostgreSQL | `POSTGRES_PASSWORD` bắt buộc. Compose ghép password vào DSN libpq dạng key/value; dùng giá trị mạnh dạng hex để tránh ký tự cần escape. `POSTGRES_DB` và `POSTGRES_USER` mặc định `networksec`. Giữ `POSTGRES_BIND_HOST=127.0.0.1`, port mặc định `5432`. |
+| PostgreSQL | `POSTGRES_PASSWORD` bắt buộc. Compose chuyển tên DB, user và password riêng qua libpq, giữ giá trị nguyên sau khi Compose đọc `.env`. Dùng cú pháp single-quoted của Compose cho giá trị có khoảng trắng, `#` hoặc `$`. `POSTGRES_DB` và `POSTGRES_USER` mặc định `networksec`. Giữ `POSTGRES_BIND_HOST=127.0.0.1`, port mặc định `5432`. |
 | rsyslog | `SYSLOG_BIND_HOST` mặc định `127.0.0.1`. Khi nhận log từ GNS3, đặt thành **IP NIC lab đã xác nhận trên Ubuntu**. `SYSLOG_TCP_PORT` và `SYSLOG_UDP_PORT` đều mặc định `5514`. |
 | Processor | `PROCESSOR_SOURCE_TIMEZONE` mặc định `UTC`. Đồng bộ đồng hồ R1, R2 và Ubuntu; đặt timezone khớp timestamp không có offset của nguồn. Chuẩn hóa các nguồn timestamp kiểu này về cùng timezone trước khi thu nhận. |
 | Loki | `LOKI_BIND_HOST=127.0.0.1`, port mặc định `3100`. Các container truy cập `http://loki:3100`. |
-| Grafana | `GRAFANA_ADMIN_PASSWORD` bắt buộc khi bật Grafana. `GRAFANA_ADMIN_USER` mặc định `admin`; giữ `GRAFANA_BIND_HOST=127.0.0.1`, port mặc định `3000`. |
+| Grafana | `GRAFANA_ADMIN_PASSWORD` bắt buộc mỗi lần khởi động service. Grafana dùng giá trị này để tạo admin lần đầu trên volume mới. Với volume cũ, đổi mật khẩu theo quy trình quản trị Grafana. `GRAFANA_ADMIN_USER` mặc định `admin`; giữ `GRAFANA_BIND_HOST=127.0.0.1`, port mặc định `3000`. |
 | API | `SESSION_SECRET` ngẫu nhiên, duy nhất và dài ít nhất 32 ký tự. Tạo `ADMIN_PASSWORD_HASH` qua `python -m app.password_hash`. Giữ `BIND_HOST=127.0.0.1` và `API_PORT=8000`. Dùng `SESSION_HTTPS_ONLY=true` để bật HSTS khi dùng HTTPS. |
 | Telegram tùy chọn | `TELEGRAM_BOT_TOKEN` và `ALLOWED_CHAT_IDS` bật bot. Đặt `GRAFANA_PUBLIC_URL` thành URL mà người nhận truy cập được. `TELEGRAM_MIN_SEVERITY` mặc định `medium`. |
 
@@ -45,7 +45,7 @@ Syslog plaintext. Giữ các cổng quản trị trên loopback và dùng đư�
 
 ```bash
 docker compose --env-file .env --profile notifications config --quiet
-docker compose --env-file .env up -d --build --wait
+docker compose --env-file .env up -d --build --wait --wait-timeout 180
 docker compose ps
 curl -fsS http://127.0.0.1:3100/ready
 curl -fsS http://127.0.0.1:3000/api/health
@@ -55,7 +55,7 @@ docker compose exec -T processor python -m app.processor.healthcheck
 
 Đăng nhập qua API, xác nhận `/api/v1/storage/health` trả cả Loki và PostgreSQL
 `ready`. Healthcheck Compose của Loki kiểm tra cấu hình; `/ready` kiểm tra runtime.
-Các container ứng dụng áp dụng migration `001`–`005` theo thứ tự. Giữ checksum của
+Các container ứng dụng áp dụng migration `001`–`010` theo thứ tự. Giữ checksum của
 migration đã chạy. Nếu nâng cấp lỗi, giữ volumes, xem log đã khử dữ liệu nhạy cảm
 và dùng quy trình restore đã kiểm thử nếu cần.
 
@@ -138,8 +138,8 @@ docker compose --file compose.yaml logs --tail=200 api
 
 `config --quiet` được dùng để validation mà không in resolved environment có thể chứa secret. Không dùng
 `docker compose config` không kèm `--quiet` trong log CI hoặc khi chia sẻ màn hình. Trước lần chạy đầu
-phải điền `POSTGRES_PASSWORD`, `SESSION_SECRET` và `ADMIN_PASSWORD_HASH` trong `.env`; Compose không chứa
-giá trị thật.
+phải điền `POSTGRES_PASSWORD`, `SESSION_SECRET`, `ADMIN_PASSWORD_HASH` và
+`GRAFANA_ADMIN_PASSWORD` trong `.env`.
 
 Bot Telegram chỉ chạy khi có token thật và allowlist chat trong `.env`:
 
@@ -183,10 +183,11 @@ hoặc thay inode, reader bắt đầu lại từ byte 0 và idempotency key ng�
 nhân trước khi tiếp tục. Chưa cấu hình log rotation tự động cho spool, vì rotation phải phối hợp với
 checkpoint; theo dõi disk và backup cả `syslog-raw` lẫn `processor-state`.
 
-Trước replay dữ liệu lưu trữ, kiểm tra giới hạn timestamp của Loki. Loki 3.7.0 với cấu
+Trước replay dữ liệu lưu trữ, kiểm tra giới hạn timestamp của Loki. Loki 3.7.11 với cấu
 hình hiện tại dùng giới hạn mặc định một tuần cho mẫu cũ và có giới hạn riêng cho
-ghi sai thứ tự trong một stream. Nếu Loki từ chối record, processor giữ checkpoint
-để retry. Giữ timestamp gốc và lập kế hoạch replay riêng cho backlog vượt giới hạn.
+ghi sai thứ tự trong một stream. Hai lỗi timestamp vĩnh viễn này được ghi vào DLQ trước
+correlation. Các lỗi lưu trữ cần retry giữ checkpoint. Giữ timestamp gốc và lập kế hoạch
+replay riêng cho backlog vượt giới hạn.
 
 ## Checklist Ubuntu cho Phase 8
 
@@ -223,7 +224,7 @@ docker compose ps
 
 `postgres-data` và `loki-data` là named volumes. Không dùng `down -v`. PostgreSQL và Loki bind `127.0.0.1` để test/điều tra local; trên Ubuntu không đổi thành `0.0.0.0`. Loki không có auth tích hợp, còn PostgreSQL chỉ nên nhận kết nối từ Compose network/loopback.
 
-FastAPI chạy migration PostgreSQL khi lifespan bắt đầu. Nếu migration lỗi, đọc log dashboard, sửa migration mới hoặc restore backup; không sửa checksum migration đã áp dụng và không xóa volume.
+FastAPI chạy migration PostgreSQL khi lifespan bắt đầu. Nếu migration lỗi, đọc log `api`, sửa migration mới hoặc restore backup; không sửa checksum migration đã áp dụng và không xóa volume.
 
 Chạy integration test storage khi stack healthy. Nạp `POSTGRES_DSN` và `LOKI_URL` từ môi trường bảo vệ trước, không đặt secret trong lệnh hoặc shell history:
 
@@ -242,7 +243,10 @@ docker compose up -d --build --wait
 docker compose --profile notifications up --build bot
 ```
 
-Grafana nạp dashboard và datasource Loki từ `infra/grafana/`. Thiết lập datasource PostgreSQL
+Grafana nạp dashboard và datasource Loki từ `infra/grafana/`. Loki mount volume `loki-data` tại
+`/loki`, thư mục dữ liệu đã có owner UID 10001 trong image. Khi nâng cấp, giữ nguyên project và
+volume. Nếu volume cũ báo `permission denied`, dừng Loki, xác nhận tên volume và sao lưu trước khi
+operator sửa quyền ghi cho UID 10001 trên thư mục được báo lỗi. Thiết lập datasource PostgreSQL
 với tài khoản chỉ đọc sau khi migration `010` hoàn tất. Giữ `grafana-data` khi tạo lại container.
 [Hướng dẫn cấu hình datasource](grafana-integration.md).
 

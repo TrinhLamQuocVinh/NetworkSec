@@ -8,11 +8,19 @@ x-common-environment: &common-environment
   RULES_CATALOG: /app/config/rules_catalog.yaml
   SEVERITY_CONFIG: /app/config/severity_map.yaml
 
+x-postgres-client-environment: &postgres-client-environment
+  POSTGRES_DSN: host=postgres port=5432
+  PGDATABASE: ${POSTGRES_DB:-networksec}
+  PGUSER: ${POSTGRES_USER:-networksec}
+  PGPASSWORD: ${POSTGRES_PASSWORD:-}
+  POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
+  POSTGRES_MIGRATIONS_PATH: /app/migrations/postgresql
+
 x-common-service: &common-service
   build:
     context: .
     dockerfile: docker/Dockerfile
-  image: network-event-management:local
+  image: ${NETWORKSEC_APP_IMAGE:-network-event-management:local}
   init: true
   read_only: true
   restart: unless-stopped
@@ -43,7 +51,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 3s
       retries: 5
@@ -52,14 +60,14 @@ services:
     mem_limit: 384m
 
   loki:
-    image: grafana/loki:3.7.0
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/loki.yaml", "-target=all"]
     restart: unless-stopped
     ports:
       - "${LOKI_BIND_HOST:-127.0.0.1}:${LOKI_PORT:-3100}:3100"
     volumes:
       - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
-      - loki-data:/tmp/loki
+      - loki-data:/loki
     healthcheck:
       test: ["CMD", "/usr/bin/loki", "-config.file=/etc/loki/loki.yaml", "-verify-config=true"]
       interval: 15s
@@ -73,7 +81,17 @@ services:
       - no-new-privileges:true
 
   grafana:
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.4@sha256:c6919b5b2ffb5faddc76c9080460a7048ae24b88978458248756841e510121b5
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -z "$${GF_SECURITY_ADMIN_PASSWORD}" ]; then
+          echo 'GRAFANA_ADMIN_PASSWORD is required' >&2
+          exit 64
+        fi
+        exec /run.sh "$$@"
+      - grafana
     environment:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
@@ -143,7 +161,7 @@ services:
     <<: *common-service
     volumes: []
     environment:
-      <<: *common-environment
+      <<: [*common-environment, *postgres-client-environment]
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       APP_ENV: production
@@ -158,9 +176,6 @@ services:
       GRAFANA_VARIABLE_MAPPING: ${GRAFANA_VARIABLE_MAPPING:-device=device,device_id=device_id,severity=severity,category=category,incident=incident}
       LOKI_URL: http://loki:3100
       LOKI_TIMEOUT_SECONDS: ${LOKI_TIMEOUT_SECONDS:-5}
-      POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
-      POSTGRES_DSN: "host=postgres port=5432 dbname=${POSTGRES_DB:-networksec} user=${POSTGRES_USER:-networksec} password=${POSTGRES_PASSWORD:-}"
-      POSTGRES_MIGRATIONS_PATH: /app/migrations/postgresql
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
       SESSION_SECRET: ${SESSION_SECRET:-}
       TOPOLOGY_CONFIG_PATH: ${TOPOLOGY_CONFIG_PATH:-/app/config/topology.yaml}
@@ -182,14 +197,11 @@ services:
     <<: *common-service
     command: ["python", "-m", "app.processor"]
     environment:
-      <<: *common-environment
+      <<: [*common-environment, *postgres-client-environment]
       CORRELATION_DATABASE_PATH: /app/processor-state/correlation.db
       CORRELATION_RULES_PATH: /app/config/correlation_rules.yaml
       LOKI_URL: http://loki:3100
       LOKI_TIMEOUT_SECONDS: ${LOKI_TIMEOUT_SECONDS:-5}
-      POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
-      POSTGRES_DSN: "host=postgres port=5432 dbname=${POSTGRES_DB:-networksec} user=${POSTGRES_USER:-networksec} password=${POSTGRES_PASSWORD:-}"
-      POSTGRES_MIGRATIONS_PATH: /app/migrations/postgresql
       PROCESSOR_HEALTH_MAX_AGE_SECONDS: ${PROCESSOR_HEALTH_MAX_AGE_SECONDS:-30}
       PROCESSOR_POLL_INTERVAL_SECONDS: ${PROCESSOR_POLL_INTERVAL_SECONDS:-0.25}
       PROCESSOR_RETRY_INTERVAL_SECONDS: ${PROCESSOR_RETRY_INTERVAL_SECONDS:-2}
@@ -211,7 +223,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 45s
     mem_limit: 256m
     cpus: 0.75
     pids_limit: 128
@@ -221,7 +233,7 @@ services:
     profiles: ["notifications"]
     command: ["python", "-m", "app.bot"]
     environment:
-      <<: *common-environment
+      <<: [*common-environment, *postgres-client-environment]
       ALLOWED_CHAT_IDS: ${ALLOWED_CHAT_IDS:-}
       DEVICE_SILENT_MINUTES: ${DEVICE_SILENT_MINUTES:-15}
       GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-}
@@ -232,9 +244,6 @@ services:
       TELEGRAM_MIN_SEVERITY: ${TELEGRAM_MIN_SEVERITY:-medium}
       TELEGRAM_RATE_WINDOW_SECONDS: ${TELEGRAM_RATE_WINDOW_SECONDS:-60}
       TELEGRAM_TIMEZONE: ${TELEGRAM_TIMEZONE:-Asia/Ho_Chi_Minh}
-      POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:-5}
-      POSTGRES_DSN: "host=postgres port=5432 dbname=${POSTGRES_DB:-networksec} user=${POSTGRES_USER:-networksec} password=${POSTGRES_PASSWORD:-}"
-      POSTGRES_MIGRATIONS_PATH: /app/migrations/postgresql
     depends_on:
       processor:
         condition: service_healthy
@@ -270,7 +279,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: network-event-management:local
+    image: ${NETWORKSEC_APP_IMAGE:-network-event-management:local}
     profiles: ["syslog-tools"]
     command:
       - python

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import time
@@ -59,6 +60,29 @@ def _raw_spool() -> str:
     return result.stdout
 
 
+def _processed_count() -> int:
+    result = _compose(
+        "exec",
+        "-T",
+        "processor",
+        "python",
+        "-c",
+        "from app.config import get_settings; from app.processor.state import ProcessorStateStore; "
+        "snapshot = ProcessorStateStore(get_settings().processor_state_path).health(); "
+        "assert snapshot is not None; print(snapshot.processed_count)",
+    )
+    return int(result.stdout)
+
+
+async def _wait_for_processed_count(expected: int) -> None:
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if _processed_count() >= expected:
+            return
+        await asyncio.sleep(0.5)
+    pytest.fail(f"processor did not reach {expected} checkpointed events")
+
+
 @pytest.mark.asyncio
 async def test_live_pipeline_restart_replay_and_notification_deduplication() -> None:
     dsn = os.environ.get("POSTGRES_DSN")
@@ -77,7 +101,9 @@ async def test_live_pipeline_restart_replay_and_notification_deduplication() -> 
     loki = LokiLogStorage(os.getenv("LOKI_URL", "http://127.0.0.1:3100"))
     postgres.migrate()
 
+    before_restart = _processed_count()
     assert send_messages(messages[:50], config) == 50
+    await _wait_for_processed_count(before_restart + 50)
     _compose("restart", "processor")
     assert send_messages(messages[50:], config) == 50
 
@@ -108,7 +134,7 @@ async def test_live_pipeline_restart_replay_and_notification_deduplication() -> 
         alert = page.items[0] if page.items else None
         if alert is not None and alert.count == 100 and len(events) == 100:
             break
-        time.sleep(0.25)
+        await asyncio.sleep(0.25)
 
     assert alert is not None
     assert alert.count == 100
@@ -116,8 +142,10 @@ async def test_live_pipeline_restart_replay_and_notification_deduplication() -> 
     raw_spool = _raw_spool()
     assert all(message.decode() in raw_spool for message in messages)
 
+    await _wait_for_processed_count(before_restart + len(messages))
+    before_replay = _processed_count()
     assert send_messages(messages, config) == 100
-    time.sleep(3)
+    await _wait_for_processed_count(before_replay + len(messages))
     replayed = postgres.query_alerts(
         AlertQuery(
             start=start,

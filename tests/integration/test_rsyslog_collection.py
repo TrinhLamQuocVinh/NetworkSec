@@ -52,14 +52,19 @@ def test_rsyslog_collects_tcp_and_udp_without_changing_raw_messages() -> None:
     udp_events = [
         build_rfc5424_event(start + 100 + offset, hostname=f"udp-{suffix}") for offset in range(2)
     ]
+    host = os.getenv("SYSLOG_TEST_HOST", "127.0.0.1")
 
     assert send_messages(
         tcp_events,
-        GeneratorConfig(protocol=Protocol.TCP, rate=0),
+        GeneratorConfig(
+            host=host, port=int(os.getenv("SYSLOG_TCP_PORT", "5514")), protocol=Protocol.TCP, rate=0
+        ),
     ) == len(tcp_events)
     assert send_messages(
         udp_events,
-        GeneratorConfig(protocol=Protocol.UDP, rate=0),
+        GeneratorConfig(
+            host=host, port=int(os.getenv("SYSLOG_UDP_PORT", "5514")), protocol=Protocol.UDP, rate=0
+        ),
     ) == len(udp_events)
 
     expected = [event.decode("utf-8") for event in tcp_events + udp_events]

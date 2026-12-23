@@ -7,14 +7,13 @@ Benchmark tách hai boundary hiện có:
 1. TCP generation/ingress: gửi Cisco Link Up/Down hợp lệ, đếm message thực nhận.
 2. Batch processing: parse `NormalizedEvent 1.0`, correlate và ghi trace/aggregate SQLite.
 
-Repository chưa có continuous worker đọc raw spool rồi ghi Loki/PostgreSQL. Vì vậy kết quả
-không được gọi là full end-to-end production. Compose mode đo rsyslog/raw spool thật và
-`docker stats`; local mode chỉ là preflight trên loopback. CSV ghi `mode` và
-`latency_basis` để hai loại này không bị trộn.
+Runner xử lý batch riêng với SQLite. Continuous worker ghi Loki/PostgreSQL thuộc
+đường xử lý live và cần phép đo riêng. Compose mode đo rsyslog/raw spool và `docker stats`.
+Local mode là preflight trên loopback. CSV ghi phạm vi phép đo qua `mode` và `latency_basis`.
 
 Không có số đo Ubuntu nào được suy diễn từ Windows. File
-[`benchmarks/ubuntu-results.csv`](benchmarks/ubuntu-results.csv) chỉ có schema vì target
-Ubuntu chưa được truy cập và máy audit không có Docker CLI.
+[`benchmarks/ubuntu-results.csv`](benchmarks/ubuntu-results.csv) chứa schema và trạng thái
+`NOT_RUN` của benchmark tại Ubuntu. Phép đo Docker Desktop có phạm vi riêng.
 
 ## Công cụ tái lập
 
@@ -119,8 +118,9 @@ Các tiêu chí dưới đây là mục tiêu, chưa phải kết quả:
 - Không OOM, container restart hoặc rsyslog queue suspension.
 - Ghi peak/mean CPU, RAM từng service và dung lượng raw spool trước/sau.
 
-Ubuntu target phải chạy đủ 10 giây × ba repetition và ghi kết quả CSV/chart mới trước khi
-đưa ra kết luận capacity hoặc demo con số hiệu năng.
+Ubuntu target phải chạy đủ 10 giây × ba repetition và ghi kết quả CSV/chart mới để
+nghiệm thu throughput. [Số đo ngắn trên Docker Desktop](repository-audit.md#bằng-chứng-kiểm-thử-và-quality-gates)
+phục vụ kiểm tra preflight của bản hardening.
 
 ## Tài liệu phép đo
 

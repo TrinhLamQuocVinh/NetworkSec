@@ -1,4 +1,4 @@
-.PHONY: install up up-notifications down logs seed scenario test test-syslog-integration test-processor-integration lint format build run compose-validate syslog-up syslog-generate syslog-replay benchmark-local benchmark-compose
+.PHONY: install up up-notifications down logs seed scenario test test-syslog-integration test-storage-integration test-processor-integration lint format build run compose-validate smoke-test syslog-up syslog-generate syslog-replay benchmark-local benchmark-compose
 
 NAME ?= ssh_bruteforce
 DURATION ?= 60
@@ -32,6 +32,9 @@ test:
 test-syslog-integration:
 	RUN_SYSLOG_INTEGRATION=1 .venv/bin/pytest -m syslog_integration tests/integration
 
+test-storage-integration:
+	RUN_STORAGE_INTEGRATION=1 .venv/bin/pytest -m storage_integration tests/integration
+
 test-processor-integration:
 	RUN_PROCESSOR_INTEGRATION=1 .venv/bin/pytest -m processor_integration tests/integration
 
@@ -49,6 +52,9 @@ build:
 
 compose-validate:
 	docker compose --file compose.yaml config --quiet
+
+smoke-test:
+	.venv/bin/python -m scripts.verify_deployment
 
 syslog-up:
 	docker compose up -d --wait rsyslog

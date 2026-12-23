@@ -1,6 +1,6 @@
 # Grafana-only refactor
 
-The comparison baseline is `55274650958efef75b65c147d8b85abc86cd21c6`. Local and remote `main` and `grafana-only` pointed to that commit when work began. The initial working tree had only the existing untracked `.vscode/` directory. The implementation is an uncommitted working-tree change on `grafana-only`.
+The comparison baseline is `55274650958efef75b65c147d8b85abc86cd21c6`. The original inventory below records the refactor before it was committed as `024e21d1ad03575d52f935876dd9c4191ba2e0ad` on `grafana-only`. See the [repository audit](repository-audit.md) for verification after that commit.
 
 ## Inventory
 
@@ -44,4 +44,4 @@ The baseline services were `postgres`, `loki`, `grafana`, `rsyslog`, `dashboard`
 - Native Grafana 13.3 loaded all four dashboards. Both data sources passed their health checks. The three new panels executed through Grafana using the restricted role. A browser displayed the fixture incident and its history after opening the Telegram-format link and selecting its ID in the queue.
 - The Docker engine was stopped. Runtime Compose, the container rsyslog TCP/UDP test, the container restart test and live GNS3 acceptance remain unverified for this working tree. The existing GitHub Actions workflow definitions remain byte-for-byte equivalent to the baseline.
 
-Local and remote `main`, remote `grafana-only`, and local `HEAD` still resolve to `5527465`. Migrations `001`–`009` and the GNS3 files match the baseline. The refactor leaves the existing volumes and `.vscode/` in place.
+At the time of the original verification, local and remote `main`, remote `grafana-only`, and local `HEAD` still resolved to `5527465`. Migrations `001`–`009` and the GNS3 files matched the baseline. The refactor preserved the existing volumes and `.vscode/`.

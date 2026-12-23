@@ -9,6 +9,10 @@ Grafana serves four provisioned dashboards in **Network Operations**.
 | Network Event KPIs | PostgreSQL | Distinct event counts, device status and incident KPIs |
 | Incident Operations | PostgreSQL | Incident queue, status history, confirmed OSPF recovery and endpoint evidence |
 
+In **Network Event Operations**, the severity and event type selections apply to all
+three panels. The device expression applies to the log stream. Its default `.*` matches
+all device names. Use a regular expression such as `^R[12]$` for an exact pair of names.
+
 In **Incident Operations**, select an incident ID to show its history and mapped OSPF endpoint evidence. An explicit ID can open an older or superseded incident. The default queue excludes superseded incidents and shows overlapping incidents with their current recorded status. The OSPF table reports the last reliable state per endpoint. Rows without a configured link represent unmapped observations. The full inventory and topology, incident evidence and operator notes are available through the operational API. Use that API to acknowledge or resolve incidents.
 
 ## Configure PostgreSQL access

@@ -7,6 +7,7 @@ import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
@@ -16,6 +17,62 @@ from app.parsers import parse_syslog
 from app.schemas.event import NormalizedEvent
 from app.storage.base import EventQuery
 from app.storage.loki import LokiLogStorage
+
+pytestmark = pytest.mark.storage_integration
+
+
+@pytest.mark.asyncio
+async def test_network_event_dashboard_defaults_and_device_filter_on_loki() -> None:
+    url = os.getenv("NETWORKSEC_TEST_LOKI_URL")
+    if not url:
+        pytest.skip("requires a disposable Loki and NETWORKSEC_TEST_LOKI_URL")
+    provisioned = Path("infra/grafana/dashboards/network-events.json")
+    dashboard = json.loads(provisioned.read_text(encoding="utf-8"))
+    variables = {variable["name"]: variable for variable in dashboard["templating"]["list"]}
+    for name in ("severity", "event_type"):
+        assert variables[name]["includeAll"] is True
+        assert variables[name]["current"]["value"] == "$__all"
+
+    fixture = Path("fixtures/logs/cisco-ios.log")
+    raw = next(
+        line
+        for line in fixture.read_text(encoding="utf-8").splitlines()
+        if "%LINK-3-UPDOWN" in line
+    )
+    now = datetime.now(UTC)
+    reporter = f"grafana-{uuid4().hex[:12]}"
+    parsed = parse_syslog(raw, source_host=reporter, received_at=now).event
+    assert parsed is not None
+    event = NormalizedEvent.model_validate(parsed.model_dump() | {"timestamp": now})
+    start = str(int((now - timedelta(seconds=5)).timestamp() * 1_000_000_000))
+    end = str(int((now + timedelta(seconds=2)).timestamp() * 1_000_000_000))
+
+    async with httpx.AsyncClient(base_url=url, timeout=15) as client:
+        await LokiLogStorage(url, client=client).push_event(event)
+        for filter_device in (variables["device"]["current"]["value"], f"{reporter}$"):
+            for panel in dashboard["panels"]:
+                expr = (
+                    panel["targets"][0]["expr"]
+                    .replace("${severity:regex}", variables["severity"]["allValue"])
+                    .replace("${event_type:regex}", variables["event_type"]["allValue"])
+                    .replace("${device:percentencode}", quote(filter_device, safe=""))
+                    .replace("$__range", "7s")
+                    .replace("$__auto", "7s")
+                )
+                response = await client.get(
+                    "/loki/api/v1/query_range",
+                    params={"query": expr, "start": start, "end": end, "step": "1s"},
+                )
+                assert response.status_code == 200, panel["title"]
+                result = response.json()["data"]["result"]
+                assert result, panel["title"]
+                if panel["type"] == "logs" and filter_device == f"{reporter}$":
+                    observed = {
+                        json.loads(line)["device_name"]
+                        for row in result
+                        for _, line in row["values"]
+                    }
+                    assert observed == {reporter}
 
 
 @pytest.mark.asyncio

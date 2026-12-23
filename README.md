@@ -42,11 +42,15 @@ Yêu cầu: Python 3.12, Git, Docker Engine và Docker Compose v2. Ubuntu Server
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-cp .env.example .env
+test -e .env || cp .env.example .env
 python -m app.password_hash
 ```
 
-PowerShell dùng `.venv\Scripts\Activate.ps1` và `Copy-Item .env.example .env`.
+PowerShell dùng `.venv\Scripts\Activate.ps1`. Tạo file cấu hình nếu chưa có:
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
+```
 
 Điền tối thiểu trong `.env`:
 
@@ -66,6 +70,7 @@ Khởi động pipeline chính:
 ```bash
 docker compose up -d --build --wait
 docker compose ps
+python -m scripts.verify_deployment
 ```
 
 Địa chỉ mặc định:
@@ -128,6 +133,8 @@ python -m pytest -m "not e2e and not syslog_integration and not storage_integrat
 
 [Testing runbook](docs/testing.md#kiểm-thử-ospf) có lệnh chạy PostgreSQL/Loki cô lập và
 phân biệt kiểm thử phần mềm, kiểm thử TCP/UDP qua Docker, snapshot GNS3 và kiểm thử thiết bị live.
+Khi có Docker, dùng một Compose project và tag image riêng để chạy kiểm thử ghi dữ liệu.
+[Báo cáo audit và nghiệm thu](docs/repository-audit.md).
 
 Đăng nhập qua `POST /api/v1/auth/login` và gửi bearer token cho các thao tác vận hành.
 Dùng API catalog cho sự kiện mới và API cursor để truy vấn log lịch sử còn trong Loki.

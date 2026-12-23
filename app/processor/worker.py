@@ -21,7 +21,12 @@ from app.services.backend import syslog_priority
 from app.services.correlation import CorrelationEngine
 from app.services.storage import StorageWriter
 from app.storage.backend import PostgresBackendStorage
-from app.storage.base import LogEntryTooFarBehindError, LogStorage, StorageError
+from app.storage.base import (
+    LogEntryTooFarBehindError,
+    LogEntryTooOldError,
+    LogStorage,
+    StorageError,
+)
 
 LOGGER = logging.getLogger(__name__)
 RECONCILIATION_FAILURE = "OSPF projection reconciliation failed"
@@ -141,11 +146,16 @@ class ProcessingWorker:
             if not self.state.loki_accepted(source_path, event_id):
                 try:
                     await self.logs.push_event(parsed.event)
-                except LogEntryTooFarBehindError:
+                except (LogEntryTooFarBehindError, LogEntryTooOldError) as exc:
+                    reason = (
+                        "loki_entry_too_old"
+                        if isinstance(exc, LogEntryTooOldError)
+                        else "loki_entry_too_far_behind"
+                    )
                     self.state.dead_letter(
                         record.checkpoint,
                         record.payload,
-                        "loki_entry_too_far_behind",
+                        reason,
                         start_offset=record.start_offset,
                     )
                     return True
@@ -239,17 +249,9 @@ class ProcessingWorker:
                 payload = source.readline(MAX_ENVELOPE_BYTES + 1)
                 if not payload:
                     return None
-                if len(payload) > MAX_ENVELOPE_BYTES:
-                    if not payload.endswith(b"\n"):
-                        _discard_through_newline(source)
-                    next_offset = source.tell()
-                    return SpoolRecord(
-                        payload,
-                        start_offset,
-                        Checkpoint(checkpoint.source_path, identity, next_offset),
-                    )
                 if not payload.endswith(b"\n"):
-                    return None
+                    if len(payload) <= MAX_ENVELOPE_BYTES or not _discard_through_newline(source):
+                        return None
                 return SpoolRecord(
                     payload,
                     start_offset,
@@ -275,13 +277,13 @@ def _decode_envelope(payload: bytes) -> ProcessorEnvelope:
         raise ValueError("envelope_schema_invalid") from exc
 
 
-def _discard_through_newline(source: BinaryIO) -> None:
-    """Bound memory while locating the end of a corrupt oversized record."""
+def _discard_through_newline(source: BinaryIO) -> bool:
+    """Skip the remainder only if a newline completes the oversized record."""
     while True:
         chunk = source.read(64 * 1024)
         if not chunk:
-            return
+            return False
         newline = chunk.find(b"\n")
         if newline >= 0:
             source.seek(newline + 1 - len(chunk), os.SEEK_CUR)
-            return
+            return True

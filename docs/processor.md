@@ -44,9 +44,10 @@ write không được parse hoặc checkpoint. Envelope tối đa 128 KiB để 
 3. PostgreSQL cập nhật projection link-state hoặc OSPF trong cùng transaction với catalog.
 4. Processor ghi receipt `event_id` cùng inode/byte range và cập nhật checkpoint trong một transaction.
 
-Các lỗi cần retry ở bước 1–3 giữ nguyên checkpoint. Retry có thể tạo physical delivery lặp ở Loki, nhưng
-`event_id` làm correlation và PostgreSQL idempotent; Loki query adapter cũng loại trùng theo `event_id`.
-Đây là at-least-once delivery với exactly-once logic, không phải distributed transaction.
+Các lỗi cần retry ở bước 1–3 giữ nguyên checkpoint. Correlation và PostgreSQL dùng `event_id` để
+giữ membership và catalog idempotent. Loki có thể nhận thêm bản ghi nếu worker dừng trước khi lưu
+xác nhận ghi, và API truy vấn Loki loại trùng theo `event_id`. Grafana truy vấn trực tiếp Loki nên
+số quan sát có thể khác catalog PostgreSQL. TCP/UDP đầu vào có các giới hạn riêng của collector.
 
 Restart đọc lại offset từ volume `processor-state`. Nếu đã lưu xác nhận Loki, lần retry tiếp tục
 từ correlation với cùng `event_id`. Conditional upsert chặn PostgreSQL áp dụng cùng revision OSPF
@@ -68,9 +69,10 @@ ghi cùng transaction SQLite:
 
 Vì vậy poison record không chặn pipeline và vẫn truy ngược được tới `raw.log`. Với record hỏng lớn hơn
 128 KiB, DLQ chỉ giữ prefix bị giới hạn cùng byte range; spool gốc vẫn là nguồn sự thật.
-Sự kiện bị Loki từ chối với `too_far_behind` đi vào DLQ với reason
-`loki_entry_too_far_behind` trước bước correlation. Các lỗi lưu trữ còn lại và lỗi correlation giữ
-checkpoint để retry.
+Sự kiện bị Loki từ chối do ngoài cửa sổ thứ tự của stream hoặc vượt tuổi tối đa đi vào DLQ với
+reason tương ứng `loki_entry_too_far_behind` hoặc `loki_entry_too_old` trước bước correlation.
+Các lỗi lưu trữ còn lại và lỗi correlation giữ checkpoint để retry. Bản ghi quá lớn được giữ ở
+offset hiện tại đến khi có newline để toàn bộ dòng chỉ tạo một DLQ record.
 
 DLQ có thể chứa dữ liệu nhạy cảm từ thiết bị. Không in nội dung qua log, không commit database, chỉ cho
 service account/nhóm vận hành đọc volume. Chưa có auto-delete hoặc auto-replay DLQ; remediation phải review
@@ -81,7 +83,8 @@ parser/fixture rồi replay raw evidence có chủ đích.
 Health state gồm `starting`, `healthy`, `blocked`, heartbeat, processed/dead-letter counters. Idle worker
 vẫn cập nhật heartbeat. Downstream exception đặt `blocked`; record hiện tại được retry sau
 `PROCESSOR_RETRY_INTERVAL_SECONDS`. Container health check yêu cầu `healthy` và heartbeat mới hơn
-`PROCESSOR_HEALTH_MAX_AGE_SECONDS`.
+`PROCESSOR_HEALTH_MAX_AGE_SECONDS`. Khi khởi động, worker chờ PostgreSQL và Loki sẵn sàng trong
+tối đa 45 giây sau migration.
 
 Các volume cần backup nhất quán:
 

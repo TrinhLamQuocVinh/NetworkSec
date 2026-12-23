@@ -205,9 +205,10 @@ Các mục Phase 1–8 bên dưới ghi các mốc gốc của dự án trước
 - Processor đọc theo byte offset, chỉ nhận record kết thúc newline và không checkpoint partial record.
 - Malformed/unknown là poison record: ghi DLQ và checkpoint trong cùng transaction SQLite. Lỗi
   correlation/Loki/PostgreSQL giữ nguyên checkpoint để retry.
-- `NormalizedEvent.event_id`, correlation membership PK, Loki query dedup và PostgreSQL
-  `alert_event_refs(event_id)` tạo exactly-once logic trên delivery at-least-once; không có distributed
-  transaction giữa Loki và PostgreSQL.
+- Checkpoint cho phép thử lại bản ghi chưa hoàn tất. Correlation, catalog và evidence dùng
+  `NormalizedEvent.event_id` để tránh đếm trùng khi replay. Loki có thể nhận lại cùng event nếu
+  tiến trình dừng giữa xác nhận ghi và lúc lưu receipt SQLite. Hai hàng đợi rsyslog độc lập và UDP
+  best-effort nên toàn pipeline có thể mất bản ghi trước khi chúng đến processor.
 - Chỉ chạy một processor active cho một spool. `processor-state`, `syslog-raw`, PostgreSQL và Loki đều
   phải nằm trong kế hoạch backup; không xóa volume để xử lý lỗi.
 

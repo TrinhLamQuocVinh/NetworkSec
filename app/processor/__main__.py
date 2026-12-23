@@ -16,9 +16,24 @@ from app.processor.worker import ProcessingWorker
 from app.services.correlation import CorrelationEngine
 from app.services.storage import StorageWriter
 from app.storage.backend import PostgresBackendStorage
+from app.storage.base import AlertStateStorage, LogStorage
 from app.storage.loki import LokiLogStorage
 
 LOGGER = logging.getLogger(__name__)
+
+
+async def _wait_for_storage(
+    logs: LogStorage,
+    alerts: AlertStateStorage,
+    *,
+    timeout_seconds: float = 45.0,
+) -> None:
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            while not (await logs.ready() and await asyncio.to_thread(alerts.ready)):
+                await asyncio.sleep(1)
+    except TimeoutError:
+        raise RuntimeError("processor storage dependencies are not ready") from None
 
 
 async def _run() -> None:
@@ -49,8 +64,7 @@ async def _run() -> None:
             timeout_seconds=settings.loki_timeout_seconds,
             client=client,
         )
-        if not await logs.ready() or not await asyncio.to_thread(alerts.ready):
-            raise RuntimeError("processor storage dependencies are not ready")
+        await _wait_for_storage(logs, alerts)
 
         worker = ProcessingWorker(
             spool_path=settings.processor_spool_path,

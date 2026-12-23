@@ -22,7 +22,7 @@ lab này.
 
 ## Loki
 
-- Version Compose: `grafana/loki:3.7.0`, single binary `target=all`.
+- Version Compose: `grafana/loki:3.7.11`, single binary `target=all`.
 - Storage: TSDB schema v13 và filesystem trên named volume `loki-data`.
 - Labels: `job`, `schema_version`, `vendor`, `event_type`, `severity`.
 - `device_name`, `interface_name`, `event_id`, raw message nằm trong JSON line, không dùng làm label.
