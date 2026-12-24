@@ -142,6 +142,8 @@ Dùng API catalog cho sự kiện mới và API cursor để truy vấn log lị
 
 ## Tài liệu
 
+- [Snapshot hạ tầng đang chạy và hướng dẫn dựng lại lab](infrastructure/README.md)
+
 - [Kiến trúc](docs/architecture.md) và [triển khai](docs/deployment.md)
 - [Processing Worker](docs/processor.md) và [Syslog collection](docs/syslog_collection.md)
 - [Parsing](docs/parsing.md) và [correlation](docs/correlation.md)

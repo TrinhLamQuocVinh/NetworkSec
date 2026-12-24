@@ -8,6 +8,142 @@ GNS3 R1–R2 vẫn cần nghiệm thu tại môi trường đích. Grafana phụ
 Tích hợp và thao tác vận hành dùng API JSON với bearer token.
 [Checklist Ubuntu và GNS3](ubuntu-deployment-checklist.md)
 
+## Ubuntu hai NIC trong VMware và GNS3 trên Windows
+
+[Snapshot hạ tầng NetworkSec-N4.2](../infrastructure/README.md) ghi nhận topology, cấu hình thiết bị và trạng thái nghiệm thu hiện tại.
+
+### Xác minh NIC và sao lưu
+
+Đối chiếu số adapter trên link GNS3, MAC trong VMX và MAC trong `ip -br link` trên
+guest. Project GNS3 đang mở trên Windows có thể khác snapshot trong repository.
+Lưu bản sao VMX, file `.gns3` của project đang chạy và các file Netplan trước khi
+đổi cấu hình. Dùng console VMware trong cửa sổ bảo trì đã được duyệt.
+
+```bash
+ip -br link
+ip -br -4 address
+ip -4 route
+sudo find /etc/netplan /run/netplan /lib/netplan -maxdepth 1 -name '*.yaml' -print 2>/dev/null
+sudo netplan get ethernets
+systemctl is-active ssh.service ssh.socket
+sudo ss -lnt '( sport = :22 )'
+backup=$(sudo mktemp -d /root/networksec-netplan.XXXXXX)
+sudo cp -a /etc/netplan "$backup/"
+printf '%s\n' "$backup"
+```
+
+`netplan get` dành cho console cục bộ. Chỉ chia sẻ địa chỉ, route, trạng thái và
+MAC cần chẩn đoán. Nếu cloud-init sinh cấu hình mạng, cập nhật nguồn cấu hình
+trước khi nghiệm thu reboot. Kiểm tra cả định nghĩa được hợp nhất từ `/run` và `/lib`.
+
+### VMware và Netplan cho project NetworkSec-N4.2
+
+Mapping đã quan sát trên project Windows ngày 2026-12-24:
+
+| Vai trò | GNS3 | VMware | Ubuntu | Đích cấu hình |
+| --- | --- | --- | --- | --- |
+| Lab | Switch1 `e3` ↔ Ubuntu `e0` | `ethernet0`, MAC `00:0c:29:d9:6d:d8`, hiện dùng VMnet2 | `ens33` | `192.168.10.100/24` tĩnh |
+| Quản trị và Internet | Ubuntu `e1` chưa có link | `ethernet1`, MAC `00:0c:29:d9:6d:e2`, hiện dùng VMnet3 | `ens37` | DHCP trên VMware NAT `192.168.3.0/24` |
+
+Trong GNS3 giữ hai adapter, giữ link ở `e0`, bỏ chọn **Allow GNS3 to override non
+custom VMware adapter**. Trong VMware Workstation chọn kiểu **NAT** cho **Network
+Adapter 2** và bật **Connect at power on**. Giữ nguyên các thiết lập của Virtual
+Network Editor. Windows VMnet8 có IP `192.168.3.1`, gateway NAT là `192.168.3.2`.
+Trong lần bảo trì, tắt Ubuntu êm từ guest rồi cập nhật node khi đã dừng. Thiết lập
+**On close → Send the shutdown signal** để các lần dừng qua GNS3 dùng tắt máy êm.
+Đọc lease mới trên guest sau khi khởi động node từ GNS3 và đối chiếu cả hai MAC.
+[Tài liệu VMware trong GNS3](https://docs.gns3.com/docs/emulators/adding-vmware-vms-to-gns3-topologies).
+
+Dùng `sudoedit` trên các file vừa xác định. Thay thế các stanza cũ của hai NIC để
+chỉ còn một định nghĩa Netplan cho mỗi MAC. Giữ renderer hiện tại, các interface
+khác và các thiết lập ngoài phạm vi. Các route lab dùng gateway Router-1.
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    lab:
+      match:
+        macaddress: '00:0c:29:d9:6d:d8'
+      dhcp4: false
+      addresses: [192.168.10.100/24]
+      routes:
+        - {to: 192.168.20.0/24, via: 192.168.10.1}
+        - {to: 10.0.1.0/30, via: 192.168.10.1}
+        - {to: 10.0.2.0/30, via: 192.168.10.1}
+        - {to: 10.0.12.0/30, via: 192.168.10.1}
+    management:
+      match:
+        macaddress: '00:0c:29:d9:6d:e2'
+      dhcp4: true
+      optional: true
+```
+
+```bash
+sudo netplan generate
+sudo netplan try --timeout 120
+ip -br -4 address
+ip -4 route show default
+ip -4 route get 1.1.1.1
+ip -4 route get 192.168.20.13
+ip -4 route get 10.0.1.1
+```
+
+Xác minh từ console thứ hai trong thời gian thử. Chỉ chấp nhận khi `ens33` có IP
+lab, các route lab đi qua `192.168.10.1` và default IPv4 duy nhất đi qua DHCP NAT.
+Nếu `networkctl status ens33` hiển thị file dự phòng `zzzz-dracut-default.network`,
+kiểm tra quyền của file `/run/systemd/network/10-netplan-*.network`. Trên Ubuntu
+đã kiểm tra, `systemd-networkd` chạy bằng user `systemd-network` và đọc file sinh ra
+với quyền `640` và nhóm `systemd-network`. Chạy Netplan với `umask 022`, giữ file
+YAML và bản sao dự phòng ở quyền hạn chế. Có thể dùng `ens33` và `ens37` làm khóa
+Netplan trực tiếp sau khi đã xác minh lại hai MAC như trong bảng.
+Nếu thử thất bại, đối chiếu cả route đang hoạt động và file trên đĩa trước khi reboot.
+[Netplan try](https://netplan.readthedocs.io/en/stable/netplan-try/).
+
+### Nghiệm thu kết nối và rollback
+
+1. Từ Ubuntu ping `192.168.10.1`, `192.168.20.1`, `192.168.20.13`, `10.0.1.1` và
+   `10.0.2.1`. Từ PC1 và PC3 ping `192.168.10.100`. Với pfSense, đối chiếu
+   `netstat -rn -f inet` với **System > Routing > Static Routes**. Console audit
+   có hai route được nhập bằng `route add`, qua `10.0.1.2` tới `192.168.10.0/24`
+   và qua `10.0.2.2` tới `192.168.20.0/24`. Xác minh hai route đã được lưu trong
+   GUI trước khi nghiệm thu restart. Kiểm tra OSPF Full ở cả hai CHR.
+2. Nếu thiếu OpenSSH Server, chạy `sudo apt-get update`, rồi
+   `sudo apt-get install openssh-server`. Kiểm tra `sudo sshd -t` và listener TCP 22.
+   Nếu cả `ssh.service` và `ssh.socket` đều inactive, chạy `sudo systemctl enable --now ssh.service`.
+   Giới hạn SSH tới đường quản trị và nguồn Windows `192.168.3.1` bằng chính sách
+   firewall hiện hữu. Đối chiếu SSH host key fingerprint qua console VMware bằng
+   `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` nếu SSH dùng khóa Ed25519.
+3. Trên Windows, thay `<IP-NAT>` bằng lease Ubuntu. Chạy
+   `Test-NetConnection <IP-NAT> -Port 22` và
+   `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:3000:127.0.0.1:3000 -L 127.0.0.1:8000:127.0.0.1:8000 ubuntu@<IP-NAT>`.
+   Từ cửa sổ PowerShell khác, dùng `curl.exe -fsS http://127.0.0.1:3000/api/health`
+   và `curl.exe -fsS http://127.0.0.1:8000/health`. Loki và PostgreSQL giữ loopback.
+4. Từ checkout Ubuntu, xác minh `getent ahostsv4 registry-1.docker.io`,
+   `git ls-remote --exit-code origin HEAD`, `docker compose config --quiet` và
+   `docker compose ps`. Kiểm tra khả năng tải image bằng `docker compose pull grafana`
+   khi cần. Lệnh kiểm tra Git đọc remote và giữ working tree hiện tại.
+5. Với stack đã cấu hình, sao lưu `.env` tại chỗ với quyền hạn chế. Sửa riêng
+   `SYSLOG_BIND_HOST=192.168.10.100` và kiểm tra cổng UDP dự kiến là `5514`. Xác nhận
+   kiểm soát nguồn ở đường Docker forward nếu collector được publish. Sau khi đã duyệt
+   lần ngắt ngắn collector, áp dụng bằng `docker compose up -d --no-deps rsyslog` và
+   kiểm tra `docker compose port --protocol udp rsyslog 5514`. Đặt đích Syslog UDP của
+   hai CHR và pfSense thành `192.168.10.100:5514` sau khi xác nhận IP nguồn và route.
+   Xác minh một sự kiện lành tính từ từng thiết bị đến spool và xuất hiện trong
+   Grafana. HTTP healthcheck riêng lẻ chỉ xác minh dịch vụ quản trị.
+   [RouterOS](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/),
+   [pfSense](https://docs.netgate.com/pfsense/en/latest/monitoring/logs/remote.html),
+   [Docker và firewall](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+6. Sau các lần restart được duyệt, đọc lại mapping NIC và lease DHCP rồi lặp lại
+   ping, SSH, healthcheck và Syslog từng nguồn.
+
+Khi rollback Netplan, khôi phục các YAML đã sửa từ `$backup/netplan`, chuyển các
+YAML mới tạo khỏi thư mục cấu hình, rồi chạy `sudo netplan generate` và
+`sudo netplan try --timeout 120` từ console. Với VMware và GNS3, dừng Ubuntu êm qua
+guest và đóng project trong cửa sổ đã được duyệt trước khi phục hồi VMX hoặc `.gns3`.
+Ưu tiên phục hồi riêng setting đã sửa nếu project có thay đổi tiếp theo. Phục hồi
+riêng giá trị bind Syslog trước đó và chạy lại bước áp dụng rsyslog nếu đã đổi bind.
+
 ## Triển khai OSPF trên Ubuntu
 
 ### Cấu hình môi trường
