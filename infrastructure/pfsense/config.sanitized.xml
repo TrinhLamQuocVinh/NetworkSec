@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Network sections transcribed from the running firewall for a reviewed merge into a fresh configuration. -->
+<pfsense>
+  <version>24.6</version>
+  <system>
+    <hostname>pfSense</hostname>
+    <domain>home.arpa</domain>
+    <webgui>
+      <protocol>https</protocol>
+    </webgui>
+  </system>
+  <interfaces>
+    <wan>
+      <enable />
+      <if>em0</if>
+      <descr>WAN</descr>
+      <ipaddr>dhcp</ipaddr>
+      <ipaddrv6>dhcp6</ipaddrv6>
+      <blockpriv />
+      <blockbogons />
+    </wan>
+    <lan>
+      <descr>LAN</descr>
+      <if>em1</if>
+      <enable />
+      <ipaddr>10.0.1.1</ipaddr>
+      <subnet>30</subnet>
+    </lan>
+    <opt1>
+      <if>em2</if>
+      <descr>OPT1</descr>
+      <ipaddr>10.0.2.1</ipaddr>
+      <subnet>30</subnet>
+      <ipaddrv6 />
+      <subnetv6 />
+      <enable />
+    </opt1>
+  </interfaces>
+  <gateways>
+    <gateway_item>
+      <interface>wan</interface>
+      <gateway>dynamic</gateway>
+      <name>WAN_DHCP</name>
+      <weight>1</weight>
+      <ipprotocol>inet</ipprotocol>
+      <descr>Interface WAN_DHCP Gateway</descr>
+      <gw_down_kill_states />
+    </gateway_item>
+    <gateway_item>
+      <interface>wan</interface>
+      <gateway />
+      <name>WAN_DHCP6</name>
+      <weight>1</weight>
+      <ipprotocol>inet6</ipprotocol>
+      <descr>Interface WAN_DHCP6 Gateway</descr>
+      <gw_down_kill_states />
+    </gateway_item>
+    <gateway_item>
+      <interface>lan</interface>
+      <gateway>10.0.1.2</gateway>
+      <name>ROUTER1_GW</name>
+      <weight>1</weight>
+      <ipprotocol>inet</ipprotocol>
+      <descr>Gateway to Router-1</descr>
+      <monitor_disable />
+      <gw_down_kill_states />
+    </gateway_item>
+  </gateways>
+  <staticroutes>
+    <route>
+      <network>192.168.10.100/32</network>
+      <gateway>ROUTER1_GW</gateway>
+      <descr>Route to NetworkSec Ubuntu Server</descr>
+    </route>
+  </staticroutes>
+  <filter>
+    <rule>
+      <type>pass</type>
+      <ipprotocol>inet</ipprotocol>
+      <descr>Default allow LAN to any rule</descr>
+      <interface>lan</interface>
+      <source><network>lan</network></source>
+      <destination><any /></destination>
+    </rule>
+    <rule>
+      <type>pass</type>
+      <ipprotocol>inet6</ipprotocol>
+      <descr>Default allow LAN IPv6 to any rule</descr>
+      <interface>lan</interface>
+      <source><network>lan</network></source>
+      <destination><any /></destination>
+    </rule>
+  </filter>
+  <nat>
+    <outbound><mode>automatic</mode></outbound>
+  </nat>
+  <syslog>
+    <filterdescriptions>1</filterdescriptions>
+  </syslog>
+</pfsense>
