@@ -40,7 +40,10 @@ x-common-service: &common-service
 
 services:
   postgres:
-    image: postgres:17.12-bookworm
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.postgres
+    image: ${NETWORKSEC_POSTGRES_IMAGE:-network-event-management-postgres:17.12-bookworm}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-networksec}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
