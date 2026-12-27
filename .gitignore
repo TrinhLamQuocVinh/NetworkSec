@@ -30,6 +30,7 @@ artifacts/
 
 # Local AI agent configuration and machine-specific paths
 .agents/
+/.vscode/
 
 # GNS3, QEMU, VMware, and offline backup artifacts
 *.vmdk
