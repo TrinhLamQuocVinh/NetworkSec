@@ -18,6 +18,7 @@ from app.storage.base import (
     EventQuery,
     InvalidCursorError,
     LogEntryTooFarBehindError,
+    LogEntryTooOldError,
     StorageError,
     StorageUnavailableError,
 )
@@ -72,11 +73,14 @@ class LokiLogStorage:
             ]
         }
         response = await self._request("POST", "/loki/api/v1/push", json=payload)
-        if (
-            response.status_code == 400
-            and "entry too far behind, entry timestamp is:" in response.text
-        ):
-            raise LogEntryTooFarBehindError("Loki rejected a log entry outside its ordering window")
+        if response.status_code == 400:
+            detail = response.text
+            if "entry too far behind, entry timestamp is:" in detail:
+                raise LogEntryTooFarBehindError(
+                    "Loki rejected an entry outside its ordering window"
+                )
+            if "has timestamp too old:" in detail and "oldest acceptable timestamp is:" in detail:
+                raise LogEntryTooOldError("Loki rejected an entry outside its maximum sample age")
         if response.status_code not in {200, 204}:
             raise StorageError(f"Loki push failed with HTTP {response.status_code}")
 

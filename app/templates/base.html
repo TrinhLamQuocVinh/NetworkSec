@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080d14">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
   <script defer src="{{ url_for('static', path='/app.js') }}"></script>
   {% block head_scripts %}{% endblock %}

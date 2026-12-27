@@ -309,6 +309,7 @@ def test_tc_dash_02_htmx_realtime_telemetry_refresh(
     page.wait_for_url(f"{live_server.url}/dashboard")
 
     # Bơm 1 cảnh báo an ninh mới trực tiếp vào cơ sở dữ liệu
+    assert page.evaluate("htmx.config.includeIndicatorStyles") is False
     new_alert_id = "htmx-live-refresh-alert-99"
     live_server.database.insert_alert(
         Alert(

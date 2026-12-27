@@ -12,6 +12,7 @@ from app.bot.telegram import PermanentTelegramError, TelegramGateway
 from app.config import Settings
 from app.schemas.api import AlertRecord
 from app.schemas.event import EventSeverity
+from app.services.grafana import incident_link
 from app.storage.base import AlertStateStorage
 
 LOGGER = logging.getLogger(__name__)
@@ -47,12 +48,14 @@ class AggregatedNotificationWorker:
 
     async def _deliver(self, alert: AlertRecord) -> None:
         text = format_alert(_telegram_view(alert), count=alert.count, window_seconds=_window(alert))
+        grafana_url = incident_link(self.settings, alert.aggregate_id)
         keyboard = {
             "inline_keyboard": [
                 [
                     {
-                        "text": "🖥 Open dashboard",
-                        "url": (
+                        "text": "Open in Grafana" if grafana_url else "🖥 Open dashboard",
+                        "url": grafana_url
+                        or (
                             f"{self.settings.app_url.rstrip('/')}/alerts/"
                             f"{quote(alert.aggregate_id, safe='')}"
                         ),

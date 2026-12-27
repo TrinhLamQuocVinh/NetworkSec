@@ -15,6 +15,7 @@ from app.bot.notification_models import DeliveryResult, OspfNotification, Telegr
 from app.bot.telegram import PermanentTelegramError
 from app.config import Settings
 from app.schemas.event import EventSeverity
+from app.services.grafana import incident_link
 
 LOGGER = logging.getLogger(__name__)
 
@@ -74,7 +75,12 @@ class OspfNotificationWorker:
 
     async def _deliver(self, claim: OspfNotification, now: datetime | None) -> None:
         text = format_ospf_notification(claim, self.settings.telegram_timezone)
-        keyboard = _dashboard_keyboard(self.settings.app_url, claim.aggregate_id)
+        url = incident_link(self.settings, claim.aggregate_id)
+        keyboard = (
+            {"inline_keyboard": [[{"text": "Open in Grafana", "url": url}]]}
+            if url
+            else _dashboard_keyboard(self.settings.app_url, claim.aggregate_id)
+        )
         result: DeliveryResult = "delivered"
         delay = 0.0
         message_id = claim.message_id
