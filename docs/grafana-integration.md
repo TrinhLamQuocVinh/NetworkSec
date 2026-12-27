@@ -2,6 +2,10 @@
 
 The existing Compose Grafana service loads **Network Event KPIs** from `infra/grafana/dashboards/network-event-kpis.json`. The dashboard UID is `network-event-kpis`. The existing Loki datasource and event dashboards serve operational log investigation.
 
+**Network Incident Operations** (`network-incident-operations`) uses the same PostgreSQL datasource
+for the incident queue, status history and OSPF endpoint evidence added by migration `010`. The
+**Network Event Operations** and **OSPF Observability** dashboards use the provisioned Loki datasource.
+
 ## Configure PostgreSQL access
 
 After the backend applies the migrations, connect to the configured database as its owner. The example assumes database `networksec`, schema `public`, and a new dedicated login.
@@ -11,7 +15,9 @@ CREATE ROLE networksec_kpi LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT N
 GRANT CONNECT ON DATABASE networksec TO networksec_kpi;
 GRANT USAGE ON SCHEMA public TO networksec_kpi;
 GRANT SELECT ON public.kpi_event_facts, public.kpi_device_facts,
-    public.kpi_incident_facts, public.kpi_incident_events TO networksec_kpi;
+    public.kpi_incident_facts, public.kpi_incident_events,
+    public.grafana_incidents, public.grafana_incident_history,
+    public.grafana_ospf_endpoints TO networksec_kpi;
 ALTER ROLE networksec_kpi SET default_transaction_read_only = on;
 ALTER ROLE networksec_kpi SET statement_timeout = '10s';
 ```
@@ -34,3 +40,7 @@ The sample uses the internal Compose hostname, the default database name and the
 Set `GRAFANA_PUBLIC_URL` to the address the UI user can reach, such as `http://localhost:3000` for a local lab or the deployed HTTPS URL with its Grafana subpath. `GET /api/v1/grafana/link` produces a Grafana URL with the requested UTC range and any supplied `device_name`, `device_id`, `severity`, `category`, or `incident_id` filters. A registry device UUID filters the KPI views directly. The Grafana link carries filter values only. Users authenticate to Grafana with their own credentials.
 
 The dashboard uses the event catalog for replay-safe counts and ingestion metrics, the device view for current registry status, and the incident views for current state and latest resolutions in the selected window. See [KPI contract](kpi-contract.md) for time and attribution semantics.
+
+For an existing Grafana reader, apply the grant to the three new views after migration `010`. Confirm both
+datasources report healthy and test the Network Event Operations default and selected severity, type and
+device-regex filters against a time range with telemetry. Review datasource access independently of API roles.

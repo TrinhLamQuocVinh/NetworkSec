@@ -35,6 +35,10 @@ class LogEntryTooFarBehindError(StorageError):
     """A log entry is older than the storage stream's ordering window."""
 
 
+class LogEntryTooOldError(StorageError):
+    """A log entry is older than the storage backend's absolute age limit."""
+
+
 class InvalidCursorError(StorageError):
     """An opaque client pagination cursor is invalid or corrupted."""
 

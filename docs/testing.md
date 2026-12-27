@@ -23,11 +23,13 @@ python -m pytest tests/integration/test_postgres_ospf_lifecycle.py tests/integra
 
 - `test_postgres_ospf_lifecycle.py` kiểm tra migration tăng dần, transaction, replay,
   stale Full, ACK, resolve, API/CSV và delivery claims với Telegram fake.
-- `test_ospf_spool_to_loki_incident_dashboard_and_telegram` dùng cả hai backend. Test
+- `test_ospf_spool_to_loki_incident_api_grafana_views_and_telegram` dùng cả hai backend. Test
   chạy với hai CHR và với một cặp MikroTik–Cisco để kiểm tra tương thích. Mỗi ca đưa
   envelope Syslog mô phỏng vào reader thực, restart worker bằng state cũ, kiểm tra hai
   Down cùng incident, Full đến muộn, chứng cứ Loki, session/ACK và một lần cập nhật
   thẻ Telegram giả lập sau recovery. Syslog từ thiết bị thật được nghiệm thu riêng.
+- `test_authenticated_operational_routes_use_postgres_for_filters_csv_and_lifecycle`
+  giữ kiểm thử dashboard có session cookie, CSRF và xuất CSV trên PostgreSQL thật.
 - `test_ospf_loki_queries.py` chạy sáu biểu thức của dashboard OSPF trên Loki với dữ
   liệu phiên bản `1.0` và `1.1`. Grafana runtime vẫn cần smoke test khi deploy.
 - `test_gns3_phase7.py` là test snapshot cũ tám node, bảy link. Checklist nghiệm thu
@@ -48,7 +50,12 @@ trace count bằng processed count và chart không được tạo từ row chư
 
 ## Docker integration
 
-Không chạy trên workstation thiếu Docker. Trên Ubuntu:
+Create a separate Compose project and use synthetic data. The opt-in tests send Syslog,
+write to PostgreSQL and Loki, and restart that project's processor. Set
+`COMPOSE_PROJECT_NAME` consistently for startup and test subprocesses. For non-default
+ports set `SYSLOG_TCP_PORT` and `SYSLOG_UDP_PORT` for both startup and tests.
+
+With test configuration loaded from a protected environment or env file:
 
 ```bash
 docker compose config --quiet

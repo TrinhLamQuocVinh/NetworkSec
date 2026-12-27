@@ -25,7 +25,8 @@ GNS3 / Loghub / Syslog Generator
 - Worker có checkpoint, khôi phục sau restart và chống xử lý trùng.
 - Loki lưu sự kiện chuẩn hóa cho Grafana và tra cứu qua API. PostgreSQL lưu sự cố, lịch sử,
   ACK, tham chiếu bằng chứng và trạng thái gửi Telegram.
-- Custom Dashboard FastAPI/Jinja dùng cho hàng đợi, ACK, Resolve và xuất CSV. Telegram chạy
+- Dashboard tạm FastAPI/Jinja phục vụ luồng vận hành và API JSON `/api/v1` trên cùng cổng. Grafana
+  dùng Loki cho log và PostgreSQL read-only views cho KPI và lịch sử sự cố. Telegram chạy
   qua profile tùy chọn `notifications`.
 - Topology lab dùng hai MikroTik CHR chạy RouterOS v7 và OSPFv2 Area 0, một switch
   Cisco IOSvL2 và pfSense tùy chọn. Fixture mô phỏng kiểm tra Down, Full và các trạng
@@ -67,11 +68,13 @@ Khởi động pipeline chính:
 docker compose up -d --build --wait postgres loki rsyslog processor dashboard
 docker compose up -d --wait grafana
 docker compose ps
+python -m scripts.verify_deployment
 ```
 
 Địa chỉ mặc định:
 
 - Dashboard: `http://127.0.0.1:8000`
+- JSON API: `http://127.0.0.1:8000/api/v1`
 - Grafana: `http://127.0.0.1:3000`
 - Syslog TCP/UDP: `127.0.0.1:5514`
 
@@ -110,7 +113,8 @@ Sau khi điền `TELEGRAM_BOT_TOKEN` và `ALLOWED_CHAT_IDS` trong `.env`:
 docker compose --profile notifications up -d --build bot
 ```
 
-`APP_URL` nên là URL Dashboard qua mạng mà người nhận có thể truy cập. Bot gửi một thẻ Down
+`APP_URL` là URL Dashboard mà người nhận có thể truy cập. Đặt thêm `GRAFANA_PUBLIC_URL`
+để liên kết các sự cố PostgreSQL tới Grafana. Bot gửi một thẻ Down
 cho mỗi sự cố đủ ngưỡng và cập nhật thẻ sau xác nhận Full. Xem [hành vi gửi và retry](docs/dashboard_notifications.md).
 
 ## Kiểm thử
@@ -124,6 +128,9 @@ python -m pytest -m "not e2e and not syslog_integration and not storage_integrat
 
 [Testing runbook](docs/testing.md#kiểm-thử-ospf) có lệnh chạy PostgreSQL/Loki cô lập và
 phân biệt kiểm thử phần mềm, kiểm thử TCP/UDP qua Docker, snapshot GNS3 và kiểm thử thiết bị live.
+
+Xem [frontend handoff](docs/frontend-integration.md), [báo cáo tích hợp](docs/integration/backend-merge-report.md)
+và [quy trình rollback](docs/integration/rollback-plan.md).
 
 Dashboard frontend riêng dùng REST API qua `/api/v1`. Chạy dashboard với PostgreSQL và Loki,
 cấu hình origin của frontend trong `FRONTEND_ORIGINS` rồi đăng nhập qua

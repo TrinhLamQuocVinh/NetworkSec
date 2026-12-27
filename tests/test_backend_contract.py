@@ -16,8 +16,15 @@ from app.schemas.event import EventSeverity
 from app.services.backend import EventFilters, date_range, redact
 from app.services.grafana import dashboard_link
 from app.web.accounts import LoginThrottle
+from app.web.backend import _csv_cell
 from app.web.body_limit import API_BODY_LIMIT
 from scripts.export_openapi import build_spec
+
+
+def test_csv_formula_guard_handles_invisible_prefixes() -> None:
+    for cell in ("  =1+1", "\n@SUM(A:A)", "\ufeff-2+2", "\xa0\u200b +2+2", "\tplain"):
+        assert _csv_cell(cell) == "'" + cell
+    assert _csv_cell("text") == "text"
 
 
 def test_configured_frontend_origin_and_body_limit(tmp_path: Path) -> None:

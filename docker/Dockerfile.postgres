@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS backports
+
+ENV CGO_ENABLED=0 GOBIN=/out GOTOOLCHAIN=local
+
+# Keep the same gosu 1.20 source used by the official image and rebuild with patched Go.
+RUN go install -trimpath -ldflags="-s -w" github.com/tianon/gosu@29b939aa5bd4dc588af765b8248f6e39150d2565
+
+ADD --checksum=sha256:07aa8d6b8ceeac098e82f6537646e2a39c4cfce051ae43b4c0e9ca5d598a2d45 https://cpan.metacpan.org/authors/id/B/BI/BINGOS/Module-Load-0.40.tar.gz /tmp/module-load.tar.gz
+RUN mkdir /out/perl \
+    && tar -xzf /tmp/module-load.tar.gz -C /out/perl --strip-components=3 Module-Load-0.40/lib/Module/Load.pm
+
+FROM postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+
+COPY --from=backports /out/gosu /usr/local/bin/gosu
+# Bookworm has no packaged fix yet for CVE-2026-151128 and CVE-2026-151129.
+RUN --mount=type=bind,from=backports,source=/out/perl,target=/backport,readonly \
+    set -eu; \
+    installed_module="$(perl -MModule::Load -e 'print $INC{"Module/Load.pm"}')"; \
+    test -f "$installed_module"; \
+    install -m 0644 /backport/Load.pm "$installed_module"; \
+    perl -e 'use Module::Load 0.40;'; \
+    gosu --version; \
+    gosu postgres true

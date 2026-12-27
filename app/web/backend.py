@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path as FilePath
 from tempfile import TemporaryDirectory
@@ -84,6 +85,7 @@ PageNumber = Annotated[int, Query(ge=1, le=1000)]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 ShortQuery = Annotated[str | None, Query(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
 CSRF = [Depends(mutation_csrf)]
+_CSV_FORMULA = re.compile(r"^[\s\ufeff\u200b]*[=+@-]")
 CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {"model": ErrorResponse, "description": "Resource conflicts with existing state"}
 }
@@ -165,7 +167,7 @@ def _csv_cell(value: object) -> object:
     if isinstance(value, (dict, list, tuple)):
         value = json.dumps(value, ensure_ascii=False)
     if isinstance(value, str) and (
-        value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))
+        value.startswith(("\t", "\r", "\n")) or _CSV_FORMULA.match(value)
     ):
         return "'" + value
     return value

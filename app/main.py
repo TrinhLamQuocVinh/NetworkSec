@@ -115,6 +115,8 @@ def create_app(
         title=current.app_name,
         lifespan=lifespan,
         openapi_url=None if production else "/openapi.json",
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
     )
     app.add_middleware(
         SessionMiddleware,
