@@ -1,5 +1,8 @@
 # Backend integration validation
 
+This report records the integration baseline. See the [release readiness report](release-readiness-report.md)
+for the subsequent hardening, current release decision and restore results.
+
 Windows PowerShell, Python 3.12, Docker Desktop Linux engine 29.9.3, Compose 5.7.0 and headless
 Microsoft Edge. Validation used separate Git worktrees and disposable loopback-only Compose projects
 with synthetic events and generated credentials. Reports use branch coverage.

@@ -63,7 +63,10 @@ Sau khi PostgreSQL hoàn tất migration, cấu hình [Grafana datasource chỉ 
 Xem [rollback](integration/rollback-plan.md) trước khi nâng cấp.
 
 Compose ghim Grafana 13.3.4 bản Ubuntu và Loki 3.7.11 theo digest. Dockerfile ghi cùng
-Python 3.12.16 Bookworm cho development và production. Xem [kết quả quét image](integration/validation-report.md#security-review)
+Python 3.12.16 Bookworm cho development và production. Build PostgreSQL từ
+`docker/Dockerfile.postgres` để dùng PostgreSQL 17.12 Bookworm đã backport gosu và
+Module::Load. `NETWORKSEC_POSTGRES_IMAGE` cho phép operator dùng image digest đã review
+khi rollback. Xem [kết quả quét image](integration/security-remediation-report.md)
 trước khi phê duyệt triển khai.
 
 Chỉ khi đã duyệt chat đích và thông báo thật, operator có thể bật bot:
