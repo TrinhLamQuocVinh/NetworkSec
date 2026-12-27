@@ -213,6 +213,25 @@ Các mục Phase 1–8 bên dưới ghi các mốc gốc của dự án trước
 
 ## Backend vận hành và frontend riêng
 
+```mermaid
+flowchart LR
+    Input["Thiết bị lab hoặc Syslog generator"] -->|"TCP / UDP"| Collector["rsyslog"]
+    Collector --> Raw["Named volume: raw.log"]
+    Collector --> Spool["Named volume: processor.jsonl"]
+    Spool --> Worker["Python processor"]
+    Worker --> Journal["SQLite checkpoint, correlation và DLQ"]
+    Worker --> Loki["Loki: sự kiện chuẩn hóa"]
+    Worker --> PG["PostgreSQL: catalog, incidents, audit và outbox"]
+    Loki --> Grafana["Grafana"]
+    PG -->|"Restricted views"| Grafana
+    Loki --> Web["FastAPI: dashboard Jinja và API v1"]
+    PG --> Web
+    Web --> Legacy["SQLite monitor-data cho chế độ legacy"]
+    PG --> Bot["Telegram bot tùy chọn"]
+    Browser["Frontend chính thức sau này"] -->|"HTTPS và bearer session"| Web
+    Browser -->|"Liên kết và xác thực riêng"| Grafana
+```
+
 - FastAPI phục vụ API vận hành và dashboard Jinja ngay trong cùng tiến trình. Bearer session và
   session cookie vận hành có digest riêng trong PostgreSQL. Dashboard Jinja giữ kiểm tra CSRF
   cho mutation. Role được kiểm tra tại API trước khi trả dữ liệu hoặc sửa trạng thái.

@@ -17,13 +17,13 @@ Với deployment đang chạy, giữ tên Compose project, cấu hình và named
 
 | Thành phần | Biến và giá trị triển khai |
 |---|---|
-| PostgreSQL | `POSTGRES_PASSWORD` bắt buộc. Compose ghép password vào DSN libpq dạng key/value; dùng giá trị mạnh dạng hex để tránh ký tự cần escape. `POSTGRES_DB` và `POSTGRES_USER` mặc định `networksec`. Giữ `POSTGRES_BIND_HOST=127.0.0.1`, port mặc định `5432`. |
+| PostgreSQL | `POSTGRES_PASSWORD` bắt buộc. Compose truyền `PGDATABASE`, `PGUSER` và `PGPASSWORD` riêng cho client libpq. `POSTGRES_DB` và `POSTGRES_USER` mặc định `networksec`. Giữ `POSTGRES_BIND_HOST=127.0.0.1`, port mặc định `5432`. |
 | rsyslog | `SYSLOG_BIND_HOST` mặc định `127.0.0.1`. Khi nhận log từ GNS3, đặt thành **IP NIC lab đã xác nhận trên Ubuntu**. `SYSLOG_TCP_PORT` và `SYSLOG_UDP_PORT` đều mặc định `5514`. |
 | Processor | `PROCESSOR_SOURCE_TIMEZONE` mặc định `UTC`. Đồng bộ đồng hồ R1, R2 và Ubuntu; đặt timezone khớp timestamp không có offset của nguồn. Chuẩn hóa các nguồn timestamp kiểu này về cùng timezone trước khi thu nhận. |
 | Loki | `LOKI_BIND_HOST=127.0.0.1`, port mặc định `3100`. Các container truy cập `http://loki:3100`. |
 | Grafana | `GRAFANA_ADMIN_PASSWORD` bắt buộc khi bật Grafana. `GRAFANA_ADMIN_USER` mặc định `admin`; giữ `GRAFANA_BIND_HOST=127.0.0.1`, port mặc định `3000`. |
-| Custom Dashboard | `SESSION_SECRET` ngẫu nhiên, duy nhất và dài ít nhất 32 ký tự; `ADMIN_PASSWORD_HASH` tạo qua `python -m app.password_hash`. `ADMIN_USERNAME` mặc định `admin`; giữ `BIND_HOST=127.0.0.1`, `DASHBOARD_PORT=8000`. Dùng `SESSION_HTTPS_ONLY=true` khi truy cập qua HTTPS đã được cấu hình. |
-| Telegram tùy chọn | `TELEGRAM_BOT_TOKEN`, `ALLOWED_CHAT_IDS`, và `APP_URL` là URL Dashboard hợp lệ mà người nhận truy cập được để có nút mở sự cố. `TELEGRAM_MIN_SEVERITY` mặc định `medium`. |
+| Dashboard và API | `SESSION_SECRET` ngẫu nhiên, duy nhất và dài ít nhất 32 ký tự. Tạo `ADMIN_PASSWORD_HASH` qua `python -m app.password_hash`. `ADMIN_USERNAME` mặc định `admin`. Giữ `BIND_HOST=127.0.0.1`. `API_PORT` nếu đặt sẽ thay `DASHBOARD_PORT` (mặc định 8000); cả hai giao diện dùng cùng cổng. Dùng `SESSION_HTTPS_ONLY=true` qua HTTPS. |
+| Telegram tùy chọn | Cấu hình `TELEGRAM_BOT_TOKEN` và `ALLOWED_CHAT_IDS`. `GRAFANA_PUBLIC_URL` cung cấp liên kết sự cố cho notification PostgreSQL. `APP_URL` là URL dashboard dùng cho liên kết legacy và fallback. `TELEGRAM_MIN_SEVERITY` mặc định `medium`. |
 
 `SYSLOG_BIND_HOST` chỉ điều khiển IP host publish cho TCP và UDP; cả hai listener trong
 container vẫn nghe cổng `5514`. NIC lab và đường đi từ R1/R2 cần được chuẩn bị thủ công.
@@ -55,9 +55,16 @@ docker compose exec -T processor python -m app.processor.healthcheck
 
 Đăng nhập Dashboard, xác nhận `/api/v1/storage/health` trả cả Loki và PostgreSQL
 `ready`. Healthcheck Compose của Loki kiểm tra cấu hình; `/ready` kiểm tra runtime.
-Các container ứng dụng áp dụng migration `001`–`005` theo thứ tự. Giữ checksum của
+Các container ứng dụng áp dụng migration `001`–`010` theo thứ tự. Giữ checksum của
 migration đã chạy. Nếu nâng cấp lỗi, giữ volumes, xem log đã khử dữ liệu nhạy cảm
-và dùng quy trình restore đã kiểm thử nếu cần.
+và dùng quy trình restore đã kiểm thử nếu cần. Khi Loki chuyển mount từ `/tmp/loki` sang
+`/loki`, giữ `loki-data` và đối chiếu quyền cùng dữ liệu cũ trước khi mở ingest.
+Sau khi PostgreSQL hoàn tất migration, cấu hình [Grafana datasource chỉ đọc](grafana-integration.md).
+Xem [rollback](integration/rollback-plan.md) trước khi nâng cấp.
+
+Compose ghim Grafana 13.3.4 bản Ubuntu và Loki 3.7.11 theo digest. Dockerfile ghi cùng
+Python 3.12.16 Bookworm cho development và production. Xem [kết quả quét image](integration/validation-report.md#security-review)
+trước khi phê duyệt triển khai.
 
 Chỉ khi đã duyệt chat đích và thông báo thật, operator có thể bật bot:
 
@@ -115,9 +122,11 @@ dùng lại toàn bộ service hiện hữu.
 
 1. Cài Python 3.12 và tạo virtual environment.
 2. Cài `requirements-dev.txt`.
-3. Sao chép `.env.example` thành `.env`.
-4. Chạy `python -m app.password_hash`, lưu output vào `ADMIN_PASSWORD_HASH` trong `.env`.
-5. Tạo `SESSION_SECRET` ngẫu nhiên tối thiểu 32 byte; không dùng lại giữa các môi trường.
+3. Dùng `.env.example` làm danh sách biến cấu hình. Chạy Python trực tiếp cần đưa các biến
+   vào process environment từ môi trường phát triển an toàn. File `.env` được Compose đọc.
+4. Chạy `python -m app.password_hash`, nạp output vào `ADMIN_PASSWORD_HASH`.
+5. Nạp `SESSION_SECRET` ngẫu nhiên tối thiểu 32 byte cho môi trường này. Dùng đường dẫn
+   `DATABASE_PATH` riêng nếu thử mock/legacy.
 6. Chạy `python -m uvicorn app.main:app --reload --host 127.0.0.1`.
 7. Kiểm tra `http://127.0.0.1:8000/health` trước khi đăng nhập.
 
@@ -140,6 +149,15 @@ docker compose --file compose.yaml logs --tail=200 dashboard
 `docker compose config` không kèm `--quiet` trong log CI hoặc khi chia sẻ màn hình. Trước lần chạy đầu
 phải điền `POSTGRES_PASSWORD`, `SESSION_SECRET` và `ADMIN_PASSWORD_HASH` trong `.env`; Compose không chứa
 giá trị thật.
+
+Trên Windows PowerShell, dùng `Copy-Item .env.example .env` nếu chưa có file và chạy
+`.venv\Scripts\python.exe -m scripts.verify_deployment` từ thư mục repo. Bật Linux containers
+trong Docker Desktop. Nếu thay cổng publish, truyền `--api-port`, `--loki-port`,
+`--grafana-port` cho lệnh smoke test. Kiểm tra `docker compose ps` trước khi gửi Syslog.
+
+Lab Ubuntu hai NIC tiếp nhận Syslog qua NIC GNS3 và dùng NIC quản trị riêng. Đối chiếu MAC
+của từng NIC trong VMware và Ubuntu trước khi thay Netplan, giữ console để kiểm tra và khôi phục
+đường quản trị. Xem cấu hình tham chiếu tại [lab source revision](https://github.com/TrinhLamQuocVinh/NetworkSec/tree/66ecc78acde202da6c3399a07222f9c23f7c0beb/infrastructure).
 
 Bot Telegram chỉ chạy khi có token thật và allowlist chat trong `.env`:
 

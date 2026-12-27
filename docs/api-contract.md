@@ -2,6 +2,12 @@
 
 Routes below use the `/api/v1` prefix. The local development instance exposes `/openapi.json` and `/docs`. Use the generated specification to integrate with production. The existing browser dashboard and the original cursor-based events API remain available. [OpenAPI specification](openapi.json) · [Legacy API details](api.md)
 
+`GET /health` outside the versioned prefix is a public process probe. For dependency status use the
+authenticated storage health route. Production serves the existing HTML dashboard and disables
+interactive API documentation and the live schema endpoint. The committed schema provides the
+request and response shape for each v1 operation. Keep compatible changes within v1 and document
+producer/consumer compatibility before changing the event schema or introducing a new API version.
+
 ## Authentication and errors
 
 Use `Authorization: Bearer <access_token>` for the separate frontend. The existing administrator GUI supports its signed session cookie. In operational mode that cookie is backed by a separate revocable PostgreSQL session. Cookie-authenticated API mutations require the matching `X-CSRF-Token` header. Any supplied Authorization header takes precedence. All authenticated endpoints check roles on the server. [Frontend workflow](frontend-integration.md) · [Role matrix](backend-security-review.md)
@@ -40,11 +46,15 @@ The normal error shape is `{"detail":"message"}`. Schema validation returns 422 
 
 `UserRecord` contains `username`, `role` and `enabled`. Roles are `admin`, `analyst` and `viewer`. New account passwords are 12–1,024 characters. The configured bootstrap administrator is managed through deployment settings.
 
+For example, send `GET /api/v1/auth/me` with `Authorization: Bearer <access_token>`. A successful
+viewer response is `{"username":"operator","role":"viewer"}`. An expired session returns
+`401 {"detail":"Authentication required"}`.
+
 ## Events, incidents, and topology
 
 | Method and route | Role | Request | Success |
 |---|---|---|---|
-| GET `/storage/health` | Any | | `200 {status,loki,postgres}`. Check `status` for degradation. |
+| GET `/storage/health` | Any | | `200 {status,loki,postgres,checked_at}`. Check `status` for degradation. |
 | GET `/dashboard/summary` | Any | Time and applicable [KPI filters](kpi-contract.md) | `200 DashboardSummary` |
 | GET `/events/catalog` | Analyst, Admin | Catalog filters, sort, page | `200 Page<IndexedEvent>` |
 | GET `/events` | Analyst, Admin | Legacy cursor query, or `view=catalog` plus catalog filters, sort, and page | `200 EventPageResponse` or `200 Page<IndexedEvent>` |
@@ -129,4 +139,45 @@ Managed rule tests show aggregate ID, matching count, threshold and recovery res
 | GET `/audit-logs` | Admin | Time, `action`, `actor`, `outcome=success\|failure`, page | `200 Page<AuditRecord>` |
 | GET `/grafana/link` | Any | Time, device UUID or name, severity, category, optional `incident_id` | `200 {url}` |
 
+For example, `GET /api/v1/events/catalog?start=2026-12-26T00:00:00Z&end=2026-12-27T00:00:00Z&sort=desc&page=1&page_size=50`
+can return `{"items":[],"page":1,"page_size":50,"total":0}` for an empty window. Indexed events
+carry normalized type, severity, device attribution, timestamp and catalog identifiers. Incident
+responses use the `AlertRecord` model, with aggregate identity, lifecycle state and event count.
+Fetch evidence separately for source event references, OSPF details and lifecycle history.
+
 `DeviceActivity` extends `DeviceRecord` with `event_count`, `first_event_at` and `last_event_at`. `AuditRecord` includes timestamps, action, actor, resource, request ID, outcome, and limited structured metadata. The summary view and summary report share the same metric definitions. CSV exports protect spreadsheet formula-like textual values, and display fields from events are redacted. See the [KPI contract](kpi-contract.md).
+
+## Client examples
+
+Paths use the `/api/v1` base. Replace `{id}` with an identifier returned by a list operation,
+and provide a bearer header for authenticated calls. Object examples show selected fields. The
+[OpenAPI specification](openapi.json) defines each operation's complete success and error schemas.
+
+| Request | Example success |
+| --- | --- |
+| `GET /health` at the service root | `200 {"status":"ok","mode":"operational"}` in the Compose dashboard |
+| `POST /auth/login` with `{"username":"operator","password":"<submitted password>"}` | `200` with `access_token`, `token_type="bearer"`, UTC `expires_at` and `user` |
+| `POST /auth/logout` with the current token | `204` with an empty body |
+| `GET /users?page=1&page_size=20` | `200 [{"username":"operator","role":"viewer","enabled":true}]` |
+| `POST /users` with `{"username":"operator","role":"viewer","password":"<new password>"}` | `201 {"username":"operator","role":"viewer","enabled":true}` |
+| `PATCH /users/operator` with `{"enabled":false}` | `200 {"username":"operator","role":"viewer","enabled":false}` |
+| `GET /storage/health` | `200 {"status":"ok","loki":"ready","postgres":"ready"}` |
+| `GET /events?page_size=2` | `200 {"schema_version":"1.0","items":[],"page_size":2,"next_cursor":null}` in an empty window |
+| `GET /events/{id}?include_raw=true` as Admin | `200` with `event`, `parsing_status`, `payload_status` and optional redacted `raw_message` |
+| `GET /events/{id}/related?limit=25` | `200 {"incident_ids":[],"related_event_ids":[]}` for an event with no links |
+| `GET /alerts?status=new&page_size=10` | `200` with aggregate `items` and numeric `total` |
+| `GET /alerts/{id}` or `GET /alerts/{id}/evidence` | `200` with the matching `AlertRecord`, or its event references and status history |
+| `POST /alerts/{id}/acknowledge` with `{"note":"Investigating"}` | `200` with `status="acknowledged"` on a newly acknowledged alert |
+| `PATCH /alerts/{id}/status` with `{"status":"resolved","note":"Service restored"}` | `200` with `status="resolved"` and resolution details |
+| `GET /topology`, `GET /topology/nodes`, `GET /topology/links`, `GET /topology/nodes/{id}` | `200` with the graph envelope, a node list, a link list, or an individual node |
+| `GET /devices?enabled=true`, `GET /devices/{id}`, `GET /devices/{id}/events?sort=desc`, `GET /devices/{id}/incidents?page=1` | `200` with a device page, a device record, an indexed event page, or an incident page |
+| `POST /devices` with the device example above | `201` with the created device and registry UUID |
+| `PATCH /devices/{id}` with `{"location":"Lab rack A"}` or `DELETE /devices/{id}` | `200` with the updated device, or empty `204` on deactivation |
+| `GET /rules`, `GET /rules/{id}` | `200` with the rule list or the selected built-in or managed rule |
+| `POST /rules` with `{"id":"lab-login","definition":{"name":"Lab login","severity":"high","category":"authentication","event_types":["login_failure"],"group_by":["device_name"]}}` | `201` with the disabled managed rule and its revision |
+| `PATCH /rules/{id}` with `{"enabled":true}` or `DELETE /rules/{id}` | `200` with the updated rule record, or empty `204` on deactivation |
+| `POST /rules/{id}/validate`, `POST /rules/{id}/test` with `{"events":[...]}` | `200` with `valid` and `reason`, or a list of simulation outcomes for the supplied normalized events |
+| `GET /reports/summary?period=daily` or `GET /dashboard/summary?period=daily` | `200` with the same `DashboardSummary`, including `total_events` and `active_incidents` |
+| `GET /reports/events?period=daily`, `GET /reports/incidents?ospf_only=true`, `GET /reports/devices?enabled=true`, `GET /audit-logs?outcome=success` | `200` with the matching typed page and numeric `total` |
+| `GET /reports/export?report=incidents&format=csv&period=weekly` | `200` CSV attachment with `Content-Disposition` and `X-Report-Truncated` |
+| `GET /grafana/link?severity=high` | `200` with a configured public `url` for the KPI dashboard and the selected severity |
