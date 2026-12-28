@@ -8,6 +8,12 @@ GNS3 R1–R2 vẫn cần nghiệm thu tại môi trường đích. Sau nâng c�
 ở chế độ vận hành cần đăng nhập lại để nhận session có thể thu hồi trong PostgreSQL.
 [Checklist Ubuntu và GNS3](ubuntu-deployment-checklist.md)
 
+Lab NetworkSec-N4.2 đã nghiệm thu Syslog đầu cuối cho hai RouterOS và pfSense trên deployment
+Ubuntu ngày 2026-12-28. Bản tích hợp dựa trên `main` cần nghiệm thu riêng tại môi trường đích.
+[Snapshot N4.2 và hướng dẫn khởi động Windows](../infrastructure/README.md) ·
+[Bằng chứng live ngày 2026-12-28](evidence/gns3-validation/2026-12-28-live-acceptance.md) ·
+[Runbook demo](handoff/LIVE_LAB_DEMO_RUNBOOK.md)
+
 ## Triển khai OSPF trên Ubuntu
 
 ### Cấu hình môi trường
@@ -20,6 +26,8 @@ Với deployment đang chạy, giữ tên Compose project, cấu hình và named
 | PostgreSQL | `POSTGRES_PASSWORD` bắt buộc. Compose truyền `PGDATABASE`, `PGUSER` và `PGPASSWORD` riêng cho client libpq. `POSTGRES_DB` và `POSTGRES_USER` mặc định `networksec`. Giữ `POSTGRES_BIND_HOST=127.0.0.1`, port mặc định `5432`. |
 | rsyslog | `SYSLOG_BIND_HOST` mặc định `127.0.0.1`. Khi nhận log từ GNS3, đặt thành **IP NIC lab đã xác nhận trên Ubuntu**. `SYSLOG_TCP_PORT` và `SYSLOG_UDP_PORT` đều mặc định `5514`. |
 | Processor | `PROCESSOR_SOURCE_TIMEZONE` mặc định `UTC`. Đồng bộ đồng hồ R1, R2 và Ubuntu; đặt timezone khớp timestamp không có offset của nguồn. Chuẩn hóa các nguồn timestamp kiểu này về cùng timezone trước khi thu nhận. |
+| Image processor | `NETWORKSEC_PROCESSOR_IMAGE` cho phép pin image trong lần triển khai riêng processor đã được duyệt. Khi để trống, processor dùng image chung `NETWORKSEC_APP_IMAGE`. |
+| pfSense BSD từ xa | `PROCESSOR_PFSENSE_SOURCE_ADDRESSES` để trống mặc định. Chỉ thêm các IP peer Syslog đã xác minh tại collector, phân cách bằng dấu phẩy. Với bản tin BSD thiếu hostname, processor gán thiết bị theo peer đã duyệt. Địa chỉ nguồn và đích lưu lượng lấy từ CSV `filterlog`. |
 | Loki | `LOKI_BIND_HOST=127.0.0.1`, port mặc định `3100`. Các container truy cập `http://loki:3100`. |
 | Grafana | `GRAFANA_ADMIN_PASSWORD` bắt buộc khi bật Grafana. `GRAFANA_ADMIN_USER` mặc định `admin`; giữ `GRAFANA_BIND_HOST=127.0.0.1`, port mặc định `3000`. |
 | Dashboard và API | `SESSION_SECRET` ngẫu nhiên, duy nhất và dài ít nhất 32 ký tự. Tạo `ADMIN_PASSWORD_HASH` qua `python -m app.password_hash`. `ADMIN_USERNAME` mặc định `admin`. Giữ `BIND_HOST=127.0.0.1`. `API_PORT` nếu đặt sẽ thay `DASHBOARD_PORT` (mặc định 8000); cả hai giao diện dùng cùng cổng. Dùng `SESSION_HTTPS_ONLY=true` qua HTTPS. |
@@ -264,6 +272,11 @@ docker compose --profile notifications up --build bot
 ```
 
 Grafana datasource/dashboard là read-only provisioning tại `infra/grafana/`; thay đổi file rồi restart/recreate container nhưng giữ `grafana-data`. Custom Dashboard dùng `DASHBOARD_BACKEND=operational` trong Compose. Để chẩn đoán local không có storage, đặt `legacy` rõ ràng; không dùng legacy làm fallback production im lặng.
+
+Đặt `GRAFANA_KPI_POSTGRES_PASSWORD` trong môi trường Compose được bảo vệ để Grafana nạp
+datasource `networksec-kpi-postgres` với role chỉ đọc `networksec_kpi`. Cấp quyền view trước
+khi triển khai. Khi được duyệt, tạo lại riêng Grafana trên volume hiện có và kiểm tra KPI cùng
+Incident Operations. [Quyền và cách kiểm tra datasource](grafana-integration.md#configure-postgresql-access)
 
 Compose cấp 512 MiB RAM cho Grafana và dùng plugin Loki có sẵn trong image. Kiểm tra Grafana từ host tại `http://127.0.0.1:3000/api/health`. Nếu healthcheck báo lỗi, xem log khởi động bằng `docker compose logs --tail 100 grafana`.
 

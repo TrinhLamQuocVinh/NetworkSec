@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from pathlib import Path
 
 import httpx
@@ -28,12 +29,14 @@ BASE_TIME = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 class RecordingLogs:
     def __init__(self) -> None:
         self.events: dict[str, NormalizedEvent] = {}
+        self.push_count = 0
         self.fail_next = False
 
     async def push_event(self, event: NormalizedEvent) -> None:
         if self.fail_next:
             self.fail_next = False
             raise RuntimeError("injected Loki failure")
+        self.push_count += 1
         self.events[event.event_id] = event
 
 
@@ -86,6 +89,8 @@ def _worker(
     logs: RecordingLogs | LokiLogStorage,
     alerts: RecordingAlerts,
     correlation_config: Path = Path("config/correlation_rules.yaml"),
+    *,
+    pfsense_source_addresses: frozenset[IPv4Address | IPv6Address] = frozenset(),
 ) -> ProcessingWorker:
     state = ProcessorStateStore(root / "processor-state.db")
     state.initialize()
@@ -97,6 +102,7 @@ def _worker(
         logs=logs,  # type: ignore[arg-type]
         writer=StorageWriter(logs, alerts),  # type: ignore[arg-type]
         source_timezone=UTC,
+        pfsense_source_addresses=pfsense_source_addresses,
     )
 
 
@@ -104,6 +110,55 @@ async def _drain(worker: ProcessingWorker, count: int) -> None:
     for _ in range(count):
         assert await worker.process_once() is True
     assert await worker.process_once() is False
+
+
+@pytest.mark.asyncio
+async def test_pfsense_collector_attribution_and_duplicate_replay(tmp_path: Path) -> None:
+    wire = Path("fixtures/logs/pfsense-bsd-remote.log").read_text(encoding="utf-8").splitlines()[0]
+    source_ip = "192.0.2.1"
+    envelope = json.loads(_envelope(0))
+    envelope.update(
+        source_host="untrusted-label",
+        source_ip=source_ip,
+        raw_message="<134>" + wire,
+        parse_message=wire,
+        received_at="2026-12-28T06:57:00+00:00",
+    )
+    record = json.dumps(envelope).encode() + b"\n"
+    spoofed = (
+        json.dumps(envelope | {"source_host": source_ip, "source_ip": "192.0.2.99"}).encode()
+        + b"\n"
+    )
+    spool = tmp_path / "processor.jsonl"
+    spool.write_bytes(record + _envelope(1) + spoofed)
+    logs, alerts = RecordingLogs(), RecordingAlerts()
+    sources = frozenset({ip_address(source_ip)})
+    await _drain(_worker(tmp_path, logs, alerts, pfsense_source_addresses=sources), 3)
+
+    retransmit = (
+        json.dumps(envelope | {"received_at": "2026-12-28T06:57:09+00:00"}).encode() + b"\n"
+    )
+    with spool.open("ab") as stream:
+        stream.write(retransmit)
+    restarted = _worker(tmp_path, logs, alerts, pfsense_source_addresses=sources)
+    await _drain(restarted, 1)
+
+    stored = [event for event in logs.events.values() if event.event_type is EventType.ACL_DENY]
+    assert len(stored) == 1 and logs.push_count == 2
+    assert stored[0].device_name == source_ip
+    assert str(stored[0].source_ip) == "203.0.113.45"
+    assert stored[0].raw_message == wire
+    with restarted.state.connect() as connection:
+        dead_letter = connection.execute(
+            "SELECT reason, record FROM processor_dead_letters"
+        ).fetchone()
+        receipt = connection.execute(
+            "SELECT start_offset FROM processor_event_receipts WHERE event_id=?",
+            (stored[0].event_id,),
+        ).fetchone()
+        checkpoint = connection.execute("SELECT byte_offset FROM processor_checkpoints").fetchone()
+    assert tuple(dead_letter) == ("parse_malformed:invalid_filterlog_header", spoofed)
+    assert receipt["start_offset"] == 0 and checkpoint["byte_offset"] == spool.stat().st_size
 
 
 @pytest.mark.asyncio

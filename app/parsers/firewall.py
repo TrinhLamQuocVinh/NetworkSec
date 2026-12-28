@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import re
 from datetime import datetime, tzinfo
+from ipaddress import IPv4Address, IPv6Address
 
 from app.parsers.base import ParserAttempt, parse_timestamp_without_year
 from app.schemas.event import (
@@ -18,7 +19,7 @@ from app.schemas.event import (
 PARSER_NAME = "pfsense_filterlog"
 HEADER = re.compile(
     r"^(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})\s+"
-    r"(?P<clock>\d{2}:\d{2}:\d{2}) (?P<hostname>[^\s]+) "
+    r"(?P<clock>\d{2}:\d{2}:\d{2}) (?:(?P<hostname>[^\s]+) )?"
     r"filterlog\[(?P<pid>\d+)\]: (?P<payload>.+)$"
 )
 
@@ -32,9 +33,11 @@ def parse_firewall(
     *,
     received_at: datetime,
     source_timezone: tzinfo,
-    source_host: str | None,
+    source_host: str | None = None,
+    pfsense_collector_ip: IPv4Address | IPv6Address | None = None,
 ) -> ParserAttempt:
     """Parse pfSense IPv4 block records using the documented CSV field order."""
+    # Only the verified collector peer may identify a hostname-less sender.
     _ = source_host
     if " filterlog[" not in raw_message:
         return ParserAttempt(recognized=False)
@@ -42,7 +45,14 @@ def parse_firewall(
     if header is None:
         return ParserAttempt(True, PARSER_NAME, reason="invalid_filterlog_header", malformed=True)
     values = header.groupdict()
-    if "pfsense" not in values["hostname"].lower():
+    hostname = values["hostname"]
+    if hostname is None:
+        if pfsense_collector_ip is None:
+            return ParserAttempt(
+                True, PARSER_NAME, reason="invalid_filterlog_header", malformed=True
+            )
+        hostname = str(pfsense_collector_ip)
+    elif "pfsense" not in hostname.lower():
         return ParserAttempt(True, PARSER_NAME, reason="unsupported_firewall_vendor")
     fields = next(csv.reader([values["payload"]], strict=True))
     if len(fields) < 20:
@@ -69,7 +79,7 @@ def parse_firewall(
         event_type=EventType.ACL_DENY,
         severity=EventSeverity.MEDIUM,
         outcome=EventOutcome.DENIED,
-        device_name=values["hostname"],
+        device_name=hostname,
         message=values["payload"],
         raw_message=raw_message,
         rule_id=fields[0],

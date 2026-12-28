@@ -24,7 +24,20 @@ ALTER ROLE networksec_kpi SET statement_timeout = '10s';
 
 Set the login password with the PostgreSQL interactive `\password networksec_kpi` command. The Grafana login needs only the listed view privileges. The schema grants expose event timestamps, device attribution and incident status without granting access to raw logs, event messages, user accounts, or audit records.
 
-Create an editable datasource with the supplied JSON sample. Use a local Grafana administrator login. `curl` prompts for the Grafana password.
+For Compose, set `GRAFANA_KPI_POSTGRES_PASSWORD` in the protected environment to the dedicated reader's
+password. Grafana loads the [provisioned datasource](../infra/grafana/kpi-postgres.datasource.yaml)
+with UID `networksec-kpi-postgres`, the internal `postgres:5432` endpoint and the configured
+`POSTGRES_DB`. The reader password is expanded at startup. Loki remains the default datasource.
+For a TLS-enabled PostgreSQL deployment, use `verify-full`, the trusted CA and a hostname matching
+the database certificate in the approved configuration.
+
+After approval, apply the Compose provisioning with
+`docker compose up --detach --no-deps --no-build --wait grafana`. Keep the existing `grafana-data`
+volume. With an authenticated Grafana session, verify the reader connection and open the KPI and Incident
+Operations dashboards. On installations using a manual datasource, leave the optional password unset.
+
+Outside the Compose provisioning flow, create an editable datasource with the supplied JSON sample.
+Use a local Grafana administrator login. `curl` prompts for the Grafana password.
 
 ```sh
 curl --fail-with-body --user admin \

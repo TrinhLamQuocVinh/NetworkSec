@@ -78,6 +78,8 @@ gns3/host-settings/
 !/fixtures/logs/cisco-ospf-synthetic.log
 !/fixtures/logs/mikrotik-ospf-synthetic.log
 !/fixtures/logs/mikrotik-ospf-dual-synthetic.log
+!/fixtures/logs/mikrotik-logging-audit.log
+!/fixtures/logs/pfsense-bsd-remote.log
 authorized_keys
 ssh_host_*_key
 *.pem

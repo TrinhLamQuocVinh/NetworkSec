@@ -161,8 +161,13 @@ class ProcessorStateStore:
         with self.connect() as connection:
             return (
                 connection.execute(
-                    "SELECT 1 FROM processor_pending_loki WHERE source_path = ? AND event_id = ?",
-                    (source_path, event_id),
+                    """
+                    SELECT 1 FROM processor_event_receipts WHERE event_id = ?
+                    UNION ALL
+                    SELECT 1 FROM processor_pending_loki WHERE source_path = ? AND event_id = ?
+                    LIMIT 1
+                    """,
+                    (event_id, source_path, event_id),
                 ).fetchone()
                 is not None
             )

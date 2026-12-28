@@ -1,0 +1,4 @@
+system,info log rule added by console:fixture-operator (*A = /system logging add action=remote topics=info)
+script,info log rule added by console:fixture-operator (*A = /system logging add action=remote topics=info)
+script,info N42-DEVICE-TEST
+system,info static dns entry added by console:fixture-operator (*B = /ip dns static add name=router.example address=192.0.2.10)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
+from ipaddress import ip_address
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -45,6 +46,16 @@ async def _run() -> None:
         source_timezone = ZoneInfo(settings.processor_source_timezone)
     except ZoneInfoNotFoundError as exc:
         raise RuntimeError("PROCESSOR_SOURCE_TIMEZONE is invalid") from exc
+    try:
+        pfsense_source_addresses = frozenset(
+            ip_address(value.strip())
+            for value in settings.processor_pfsense_source_addresses.split(",")
+            if value.strip()
+        )
+    except ValueError as exc:
+        raise RuntimeError(
+            "PROCESSOR_PFSENSE_SOURCE_ADDRESSES must contain only IP addresses"
+        ) from exc
 
     state = ProcessorStateStore(settings.processor_state_path)
     state.initialize()
@@ -74,6 +85,7 @@ async def _run() -> None:
             writer=StorageWriter(logs, alerts),
             catalog=alerts,
             source_timezone=source_timezone,
+            pfsense_source_addresses=pfsense_source_addresses,
             poll_interval_seconds=settings.processor_poll_interval_seconds,
             retry_interval_seconds=settings.processor_retry_interval_seconds,
         )

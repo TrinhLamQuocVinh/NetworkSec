@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,42 @@ def test_mikrotik_login_failure_fixtures(
     )
 
 
+def test_mikrotik_remote_logging_rule_add_uses_receipt_time() -> None:
+    raw_message = fixture_lines("mikrotik-logging-audit.log")[0]
+    event = parsed(raw_message, source_host="192.0.2.1")
+
+    assert event.schema_version == "1.0"
+    assert event.vendor is EventVendor.MIKROTIK
+    assert event.product == "RouterOS"
+    assert event.event_type is EventType.CONFIGURATION_CHANGE
+    assert event.severity is EventSeverity.LOW
+    assert event.outcome is EventOutcome.SUCCESS
+    assert event.device_name == "192.0.2.1"
+    assert event.source_ip is None
+    assert event.timestamp == event.received_at == RECEIVED_AT
+    assert event.message == "log rule added"
+    assert event.action == "configured"
+    assert event.vendor_severity == "info"
+    assert event.parser_name == "mikrotik_routeros"
+    assert event.username is None
+    assert event.routing_protocol is None
+
+
+@pytest.mark.parametrize(
+    ("line_number", "source_host"),
+    [(0, None), (1, "192.0.2.1"), (2, "192.0.2.1"), (3, "192.0.2.1")],
+)
+def test_mikrotik_logging_audit_does_not_accept_unattributed_or_unrelated_messages(
+    line_number: int, source_host: str | None
+) -> None:
+    raw_message = fixture_lines("mikrotik-logging-audit.log")[line_number]
+    result = parse_syslog(raw_message, received_at=RECEIVED_AT, source_host=source_host)
+
+    assert result.status is ParseStatus.UNKNOWN
+    assert result.event is None
+    assert result.raw_message == raw_message
+
+
 @pytest.mark.parametrize("line_number", [0, 2])
 def test_pfsense_acl_deny_fixtures(line_number: int) -> None:
     raw_message = fixture_lines("pfsense-opnsense.log")[line_number]
@@ -129,6 +166,74 @@ def test_pfsense_acl_deny_fixtures(line_number: int) -> None:
     assert event.destination_port == expected[3]
     assert event.rule_id == expected[4]
     assert event.rule_tracker == "1000000004"
+
+
+def test_pfsense_accepts_hostname_less_bsd_with_verified_collector_attribution() -> None:
+    wire = fixture_lines("pfsense-bsd-remote.log")[0]
+    result = parse_syslog(
+        wire,
+        received_at=datetime(2026, 12, 28, 6, 57, tzinfo=UTC),
+        source_host="untrusted-host-label",
+        pfsense_collector_ip=ip_address("192.0.2.1"),
+    )
+    event = result.event
+    assert result.status is ParseStatus.PARSED and event is not None
+    assert event.vendor is EventVendor.PFSENSE
+    assert event.event_type is EventType.ACL_DENY
+    assert event.outcome is EventOutcome.DENIED
+    assert event.timestamp == datetime(2026, 12, 28, 6, 52, 17, tzinfo=UTC)
+    assert event.device_name == "192.0.2.1"
+    assert str(event.source_ip) == "203.0.113.45" and str(event.destination_ip) == "192.0.2.20"
+    assert (event.source_port, event.destination_port, event.protocol) == (51514, 123, "udp")
+    assert event.username is None and event.raw_message == wire
+
+
+@pytest.mark.parametrize(
+    ("raw_message", "verified_peer", "status", "reason"),
+    [
+        (
+            fixture_lines("pfsense-bsd-remote.log")[0],
+            False,
+            ParseStatus.MALFORMED,
+            "invalid_filterlog_header",
+        ),
+        (
+            fixture_lines("pfsense-bsd-remote.log")[1],
+            True,
+            ParseStatus.UNKNOWN,
+            "unsupported_filterlog_action",
+        ),
+        (
+            "Dec 28 06:52:17 filterlog[1847]: 1,2,3",
+            True,
+            ParseStatus.MALFORMED,
+            "short_filterlog_record",
+        ),
+        (
+            "Dec 28 06:52:17 networksec: N42-PF-test-marker",
+            True,
+            ParseStatus.UNKNOWN,
+            "unsupported_format",
+        ),
+        (
+            fixture_lines("pfsense-opnsense.log")[0].replace("edge-pfsense", "edge-opnsense"),
+            True,
+            ParseStatus.UNKNOWN,
+            "unsupported_firewall_vendor",
+        ),
+    ],
+)
+def test_pfsense_bsd_source_gate_and_rejections(
+    raw_message: str, verified_peer: bool, status: ParseStatus, reason: str
+) -> None:
+    result = parse_syslog(
+        raw_message,
+        source_host="192.0.2.1",
+        received_at=RECEIVED_AT,
+        pfsense_collector_ip=ip_address("192.0.2.1") if verified_peer else None,
+    )
+    assert result.status is status and result.reason == reason
+    assert result.event is None and result.raw_message == raw_message
 
 
 @pytest.mark.parametrize(

@@ -75,6 +75,9 @@ class Settings:
     processor_source_timezone: str = field(
         default_factory=lambda: os.getenv("PROCESSOR_SOURCE_TIMEZONE", "UTC")
     )
+    processor_pfsense_source_addresses: str = field(
+        default_factory=lambda: os.getenv("PROCESSOR_PFSENSE_SOURCE_ADDRESSES", "")
+    )
     processor_poll_interval_seconds: float = field(
         default_factory=lambda: float(os.getenv("PROCESSOR_POLL_INTERVAL_SECONDS", "0.25"))
     )

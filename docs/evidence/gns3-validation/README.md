@@ -1,6 +1,9 @@
 # GNS3 live validation
 
-**Live status: BLOCKED.** On 2026-11-24 the local environment had no GNS3 or syslog listener on ports 3080 and 5514, and the Docker Desktop Linux engine was unavailable. The Ubuntu lab requires an operator endpoint and approved test scope.
+The separate N4.2 Ubuntu deployment passed three-device live Syslog acceptance on 2026-12-28.
+The checks and tables below preserve the earlier acceptance procedure for a target deployment.
+The new integration candidate requires its own approval and live validation.
+[December 28 evidence](2026-12-28-live-acceptance.md#account-transfer-checkpoint)
 
 Two fixture-backed pipeline tests passed against native disposable PostgreSQL and Loki. They exercised RouterOS and Cisco down/recovery evidence, including a dual-RouterOS case. The browser suite uses a local test application. The native Grafana check exercised datasource health and panel SQL with seeded data. These runs are software evidence. Device addresses, the management route, area, router IDs and interfaces need operator confirmation from the actual lab. See the [acceptance report](../../backend-final-report.md) for executed tests and the [Ubuntu deployment](../../deployment.md#điều-kiện-lab-và-checklist-nghiệm-thu-live) for lab context.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
+from ipaddress import IPv4Address, IPv6Address
 
 from pydantic import ValidationError
 
@@ -31,6 +32,7 @@ def parse_syslog(
     received_at: datetime | None = None,
     source_timezone: tzinfo = UTC,
     source_host: str | None = None,
+    pfsense_collector_ip: IPv4Address | IPv6Address | None = None,
 ) -> ParseResult:
     """Parse one raw record without raising for malformed or unknown payloads."""
     if not isinstance(raw_message, str):
@@ -61,12 +63,20 @@ def parse_syslog(
 
     for parser in (parse_cisco_ios, parse_mikrotik, parse_firewall):
         try:
-            attempt = parser(
-                raw_message,
-                received_at=observed,
-                source_timezone=source_timezone,
-                source_host=source_host,
-            )
+            if parser is parse_firewall:
+                attempt = parse_firewall(
+                    raw_message,
+                    received_at=observed,
+                    source_timezone=source_timezone,
+                    pfsense_collector_ip=pfsense_collector_ip,
+                )
+            else:
+                attempt = parser(
+                    raw_message,
+                    received_at=observed,
+                    source_timezone=source_timezone,
+                    source_host=source_host,
+                )
         except (ValueError, TypeError, OverflowError, KeyError, csv.Error, ValidationError):
             return ParseResult(
                 ParseStatus.MALFORMED,

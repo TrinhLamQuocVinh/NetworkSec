@@ -147,6 +147,7 @@ cấu hình origin của frontend trong `FRONTEND_ORIGINS` rồi đăng nhập q
 - [Kiểm thử](docs/testing.md) và [benchmark](docs/performance.md)
 - [Nghiệm thu backend độc lập](docs/independent-backend-audit.md), [OpenAPI](docs/openapi.json) và [checklist Ubuntu/GNS3](docs/ubuntu-deployment-checklist.md)
 - [GNS3 integration](gns3/docs/phase7-syslog-integration.md) và [demo](docs/demo-phase8.md)
+- [Hạ tầng lab N4.2](infrastructure/README.md), [bằng chứng Syslog ngày 2026-12-28](docs/evidence/gns3-validation/2026-12-28-live-acceptance.md) và [runbook demo live](docs/handoff/LIVE_LAB_DEMO_RUNBOOK.md)
 
 ## An toàn
 

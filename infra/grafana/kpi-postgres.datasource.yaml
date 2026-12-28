@@ -1,0 +1,21 @@
+apiVersion: 1
+
+datasources:
+  - name: NetworkSec KPI PostgreSQL
+    uid: networksec-kpi-postgres
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: networksec_kpi
+    isDefault: false
+    editable: false
+    jsonData:
+      database: $GRAFANA_KPI_POSTGRES_DATABASE
+      sslmode: disable
+      postgresVersion: 1700
+      maxOpenConns: 5
+      maxIdleConns: 2
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_KPI_POSTGRES_PASSWORD
