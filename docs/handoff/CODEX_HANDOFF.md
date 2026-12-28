@@ -1,5 +1,14 @@
 # NetworkSec-N4.2 Codex handoff
 
+## End-of-day release checkpoint, 2026-12-28
+
+Start the next session with [NEXT_SESSION_CHECKPOINT.md](NEXT_SESSION_CHECKPOINT.md). It records the verified release, the Ubuntu baseline, the native SSH and startup procedures, and the approval-gated rollout and demo sequence. The dated sections below are historical checkpoints.
+
+- [Release PR #2](https://github.com/TrinhLamQuocVinh/NetworkSec/pull/2) merged to main as `cda7ecbb44f1622e60adbe4d3a0dc849323cb22d` after all three [hosted checks](https://github.com/TrinhLamQuocVinh/NetworkSec/actions/runs/52293447608) passed.
+- Final candidate evidence includes 315 fast tests, six browser tests, 42 service integration tests across two environments, Grafana datasource and dashboard checks, and all seven reporting views. The pinned Python package advisory scan checked 41 packages and reported zero known vulnerabilities.
+- The running Ubuntu checkout remains at `86a1b6274ae053066d0333766ba811a4792905ad` with the accepted processor and Grafana overlays. All six live services were healthy at the end-of-day check. Request explicit approval before rollout and keep historical DLQ replay paused.
+- Resume by restoring the lab and native SSH, verifying main, and backing up the live deployment. After deployment approval, run the scoped rollout, live acceptance and [A?Z demo](LIVE_LAB_DEMO_RUNBOOK.md).
+
 ## Main integration checkpoint, 2026-12-28
 
 `C:/Users/ADMIN/Desktop/NetworkSec-live-e2e-to-main` is the canonical worktree for the
