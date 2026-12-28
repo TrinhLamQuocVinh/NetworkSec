@@ -1,0 +1,53 @@
+workstation_version: '17.6.3 build-24583834'
+ubuntu:
+  virtual_hardware: 21
+  vcpus: 2
+  ram_mib: 4096
+  disk_gib: 60
+  nics:
+    - vmx_slot: ethernet0
+      model: e1000
+      observed_mac: '00:0c:29:d9:6d:d8'
+      observed_interface: ens33
+      mode: gns3-managed-custom
+      observed_vmnet: VMnet2
+      gns3_adapter_number: 0
+      switch_port: e3
+    - vmx_slot: ethernet1
+      model: e1000
+      observed_mac: '00:0c:29:d9:6d:e2'
+      observed_interface: ens37
+      mode: nat
+      observed_vmnet: VMnet8
+      connect_at_power_on: true
+      gns3_adapter_number: 1
+      gns3_link: false
+gns3_node:
+  adapters: 2
+  linked_clone: false
+  use_any_adapter: false
+  on_close: shutdown_signal
+observed_host_networks:
+  VMnet1:
+    type: host-only
+    host_ipv4: 192.168.121.1/24
+    dhcp: true
+    usage: GNS3 VM management
+  VMnet2:
+    type: host-only
+    host_ipv4: 192.168.229.1/24
+    dhcp: false
+    usage: lab adapter allocation by GNS3
+  VMnet3:
+    type: host-only
+    host_ipv4: 192.168.109.1/24
+    dhcp: false
+    usage: no link on Ubuntu in the current layout
+  VMnet8:
+    type: nat
+    host_ipv4: 192.168.3.1/24
+    dhcp: true
+    dhcp_range_start: 192.168.3.128
+    dhcp_range_end: 192.168.3.254
+    gateway_ipv4: 192.168.3.2
+    usage: Ubuntu management and GNS3 VM NAT

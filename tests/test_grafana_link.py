@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import pytest
+import yaml
 
 from app.config import Settings
 from app.schemas.backend import Category
@@ -19,6 +20,33 @@ from app.services.grafana import dashboard_link
 START = datetime(2026, 10, 2, 12, tzinfo=UTC)
 END = START + timedelta(minutes=15)
 DEVICE_ID = UUID("52ecc148-ddb7-4fba-8b66-92b787b5e8fc")
+
+
+def test_postgres_dashboard_datasources_match_the_optional_provisioning() -> None:
+    root = Path("infra/grafana")
+    definition = yaml.safe_load((root / "kpi-postgres.datasource.yaml").read_text(encoding="utf-8"))
+    (datasource,) = definition["datasources"]
+    assert datasource["uid"] == "networksec-kpi-postgres"
+    assert datasource["user"] == "networksec_kpi"
+    assert datasource["secureJsonData"] == {"password": "$GRAFANA_KPI_POSTGRES_PASSWORD"}
+    assert datasource["editable"] is False
+    assert datasource["isDefault"] is False
+
+    grafana = yaml.safe_load(Path("compose.yaml").read_text(encoding="utf-8"))["services"][
+        "grafana"
+    ]
+    assert grafana["environment"]["GRAFANA_KPI_POSTGRES_DATABASE"] == "${POSTGRES_DB:-networksec}"
+    assert (
+        "./infra/grafana/kpi-postgres.datasource.yaml:/etc/networksec/kpi-postgres.yaml:ro"
+        in (grafana["volumes"])
+    )
+    assert not (root / "provisioning/datasources/kpi-postgres.yaml").exists()
+
+    for name in ("network-event-kpis.json", "network-incident-operations.json"):
+        dashboard = json.loads((root / "dashboards" / name).read_text(encoding="utf-8"))
+        targets = [target for panel in dashboard["panels"] for target in panel.get("targets", [])]
+        assert targets
+        assert all(target["datasource"]["uid"] == datasource["uid"] for target in targets)
 
 
 def test_link_encodes_filters_and_matches_the_kpi_dashboard() -> None:

@@ -1,4 +1,4 @@
-"""Parser for MikroTik RouterOS login failures and OSPFv2 transitions."""
+"""Parser for selected RouterOS login, routing, and logging-audit events."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ HEADER = re.compile(
 LOGIN_FAILURE = re.compile(
     r"^login failure for user (?P<username>[^\s]+) from "
     r"(?P<source_ip>[^\s]+) via (?P<method>[A-Za-z0-9._-]+)$"
+)
+LOGGING_RULE_ADDED = re.compile(
+    r"system,info log rule added by console:[^\s()]+[ \t]+"
+    r"\(\*[0-9A-Fa-f]+[ \t]*=[ \t]*/system logging add[ \t]+.+\)"
 )
 REMOTE_HEADER = re.compile(
     r"^(?:<(?P<priority>[0-9]{1,3})>)?"
@@ -61,7 +65,26 @@ def parse_mikrotik(
     source_timezone: tzinfo,
     source_host: str | None,
 ) -> ParserAttempt:
-    """Parse console login failures and allowlisted RouterOS v7 neighbor transitions."""
+    """Parse the supported RouterOS console and remote formats."""
+    # The default remote format supplies neither a device timestamp nor a host.
+    if source_host and LOGGING_RULE_ADDED.fullmatch(raw_message):
+        event = NormalizedEvent(
+            timestamp=received_at,
+            received_at=received_at,
+            vendor=EventVendor.MIKROTIK,
+            product="RouterOS",
+            event_type=EventType.CONFIGURATION_CHANGE,
+            severity=EventSeverity.LOW,
+            outcome=EventOutcome.SUCCESS,
+            device_name=source_host,
+            message="log rule added",
+            raw_message=raw_message,
+            action="configured",
+            vendor_severity="info",
+            parser_name=PARSER_NAME,
+        )
+        return ParserAttempt(True, PARSER_NAME, event=event)
+
     if not re.match(r"^[a-z]{3}/\d{1,2}/\d{4} ", raw_message):
         remote_header = REMOTE_HEADER.fullmatch(raw_message)
         if remote_header is None:

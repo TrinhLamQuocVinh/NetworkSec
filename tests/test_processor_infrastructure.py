@@ -11,6 +11,7 @@ def test_compose_environment_template_leaves_credentials_blank() -> None:
     blank_keys = {
         "ADMIN_PASSWORD_HASH",
         "GRAFANA_ADMIN_PASSWORD",
+        "GRAFANA_KPI_POSTGRES_PASSWORD",
         "POSTGRES_PASSWORD",
         "SESSION_SECRET",
         "TELEGRAM_BOT_TOKEN",

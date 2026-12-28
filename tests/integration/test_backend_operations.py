@@ -6,9 +6,11 @@ import json
 import os
 import re
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -17,14 +19,19 @@ from psycopg.conninfo import make_conninfo
 
 from app.config import Settings
 from app.main import create_app
-from app.schemas.backend import Category
+from app.parsers.dispatcher import parse_syslog
+from app.processor.state import ProcessorStateStore
+from app.processor.worker import ProcessingWorker
+from app.schemas.backend import Category, DeviceCreate
 from app.schemas.correlation import OspfCorrelationConfig
 from app.schemas.event import EventSeverity, EventType, NormalizedEvent
 from app.services.backend import EventFilters
 from app.services.correlation import CorrelationEngine
+from app.services.storage import StorageWriter
 from app.services.topology import TopologyInventory, build_topology
 from app.storage.backend import PostgresBackendStorage
 from app.storage.base import EventPage, EventQuery, StorageError
+from app.storage.loki import LokiLogStorage
 from app.web.auth import hash_password
 
 pytestmark = pytest.mark.storage_integration
@@ -110,6 +117,189 @@ def _login(client: TestClient, name: str = "admin", password: str = "test bootst
     response = client.post("/api/v1/auth/login", json={"username": name, "password": password})
     assert response.status_code == 200, response.text
     return {"Authorization": "Bearer " + response.json()["access_token"]}
+
+
+@pytest.mark.asyncio
+async def test_hostname_less_pfsense_persists_once_on_replay(tmp_path, backend):
+    url = os.getenv("NETWORKSEC_TEST_LOKI_URL")
+    if not url:
+        pytest.skip("requires NETWORKSEC_TEST_LOKI_URL for disposable Loki")
+    dsn, storage = backend
+    now = datetime.now(UTC).replace(microsecond=0)
+    collector = "192.0.2.1"
+    tag_and_csv = (
+        Path("fixtures/logs/pfsense-bsd-remote.log").read_text().splitlines()[0].split(" ", 3)[3]
+    )
+    tag_and_csv = tag_and_csv.replace(",51514,", f",{20000 + uuid4().int % 40000},", 1)
+    wire = f"{now:%b %d %H:%M:%S} {tag_and_csv}"
+    envelope = {
+        "schema_version": "1.0",
+        "received_at": now.isoformat(),
+        "source_ip": collector,
+        "source_host": "untrusted-label",
+        "raw_message": "<134>" + wire,
+        "parse_message": wire,
+    }
+    second = wire.replace(",203.0.113.45,", ",203.0.113.46,", 1)
+    records = [
+        envelope,
+        envelope | {"raw_message": "<134>" + second, "parse_message": second},
+        envelope | {"received_at": (now + timedelta(seconds=2)).isoformat()},
+    ]
+    spool = tmp_path / "processor.jsonl"
+    spool.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    state = ProcessorStateStore(tmp_path / "processor-state.db")
+    state.initialize()
+    correlation = CorrelationEngine.from_files(
+        tmp_path / "correlation.db", Path("config/correlation_rules.yaml")
+    )
+    async with httpx.AsyncClient() as client:
+        logs = LokiLogStorage(url, client=client)
+        worker = ProcessingWorker(
+            spool_path=spool,
+            state=state,
+            correlation=correlation,
+            logs=logs,
+            writer=StorageWriter(logs, storage),
+            catalog=storage,
+            source_timezone=UTC,
+            pfsense_source_addresses=frozenset({ip_address(collector)}),
+        )
+        for _ in records:
+            assert await worker.process_once()
+        parsed = parse_syslog(
+            wire, received_at=now, pfsense_collector_ip=ip_address(collector)
+        ).event
+        assert parsed is not None
+        response = await client.get(
+            f"{url.rstrip('/')}/loki/api/v1/query_range",
+            params={
+                "query": f'{{job="network-events",event_type="acl_deny"}} |= "{parsed.event_id}"',
+                "start": int((now - timedelta(seconds=10)).timestamp() * 10**9),
+                "end": int((now + timedelta(minutes=1)).timestamp() * 10**9),
+            },
+        )
+        response.raise_for_status()
+        rows = [
+            json.loads(line)
+            for stream in response.json()["data"]["result"]
+            for _, line in stream["values"]
+        ]
+        assert [row["event_id"] for row in rows] == [parsed.event_id]
+        assert rows[0]["raw_message"] == wire and rows[0]["device_name"] == collector
+        assert rows[0]["destination_ip"] == "192.0.2.20"
+
+    with psycopg.connect(dsn) as db:
+        assert db.execute(
+            "SELECT count(*) FROM event_catalog WHERE vendor='pfsense'"
+        ).fetchone() == (2,)
+        assert db.execute(
+            "SELECT count(*) FROM kpi_event_facts WHERE category='firewall'"
+        ).fetchone() == (2,)
+    stored = storage.event(parsed.event_id)
+    assert stored is not None
+    assert str(stored["collector_ip"]) == collector and str(stored["source_ip"]) == "203.0.113.45"
+    assert stored["device_name"] == collector
+
+
+def test_grafana_kpi_filters_query_real_routeros_format_as_reporting_reader(backend):
+    dsn, storage = backend
+    now = datetime.now(UTC).replace(microsecond=0)
+    start = now - timedelta(minutes=5)
+    end = now + timedelta(minutes=5)
+    sources = ("192.0.2.10", "192.0.2.20")
+    device = storage.save_device(
+        DeviceCreate(name="Router-1", device_type="router", source_addresses=(sources[0],)),
+        "test-operator",
+    )
+    assert device is not None
+    audit_line = (
+        Path("fixtures/logs/mikrotik-logging-audit.log").read_text(encoding="utf-8").splitlines()[0]
+    )
+    audits = []
+    for source in sources:
+        audit = parse_syslog(audit_line, received_at=now, source_host=source).event
+        assert audit is not None and audit.event_type is EventType.CONFIGURATION_CHANGE
+        storage.record_event(audit, source, None, False, None, True)
+        audits.append(audit)
+    login = _event(now, message="comparison login event")
+    storage.record_event(login, sources[0], None, False, None, True)
+
+    all_value = "__networksec_all__"
+    dashboard = json.loads(
+        Path("infra/grafana/dashboards/network-event-kpis.json").read_text(encoding="utf-8")
+    )
+    with psycopg.connect(dsn) as connection:
+        incident = connection.execute(
+            "SELECT incident_id FROM kpi_incident_events WHERE event_id = %s", (audits[0].event_id,)
+        ).fetchone()
+        assert incident is not None
+        schema = connection.execute("SELECT current_schema()").fetchone()[0]
+        role = sql.Identifier(f"grafana_kpi_{uuid4().hex}")
+        connection.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+        connection.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(schema), role)
+        )
+        connection.execute(
+            sql.SQL(
+                "GRANT SELECT ON kpi_event_facts, kpi_device_facts, kpi_incident_facts, "
+                "kpi_incident_events TO {}"
+            ).format(role)
+        )
+        connection.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        assert connection.execute(
+            "SELECT has_table_privilege('event_catalog', 'SELECT')"
+        ).fetchone() == (False,)
+
+        cases = (
+            (
+                "all devices and severities",
+                {},
+                {"low": 2, "high": 1},
+                {"configuration": 2, "authentication": 1},
+            ),
+            ("device name", {"device": sources[1]}, {"low": 1}, {"configuration": 1}),
+            (
+                "device ID",
+                {"device_id": str(device.device_id)},
+                {"low": 1, "high": 1},
+                {"configuration": 1, "authentication": 1},
+            ),
+            ("severity", {"severity": "high"}, {"high": 1}, {"authentication": 1}),
+            ("category", {"category": "configuration"}, {"low": 2}, {"configuration": 2}),
+            ("incident", {"incident": incident[0]}, {"low": 1}, {"configuration": 1}),
+            ("empty and quoted", {"device": "Router ' unknown"}, {}, {}),
+        )
+        defaults = dict.fromkeys(
+            ("device", "device_id", "severity", "category", "incident"), all_value
+        )
+        for name, values, severity, categories in cases:
+            substitutions = {
+                "__from": str(int(start.timestamp() * 1000)),
+                "__to": str(int(end.timestamp() * 1000)),
+            }
+            substitutions.update(
+                {
+                    f"{key}:sqlstring": "'" + value.replace("'", "''") + "'"
+                    for key, value in (defaults | values).items()
+                }
+            )
+            panels = {}
+            for panel in dashboard["panels"]:
+                raw_sql = panel["targets"][0]["rawSql"]
+                query = re.sub(
+                    r"\$\{([^}]+)\}", lambda match, values=substitutions: values[match[1]], raw_sql
+                )
+                panels[panel["title"]] = connection.execute(query).fetchall()
+            total = sum(severity.values())
+            assert panels["Total events"] == [(total,)], name
+            assert panels["Critical and high events"] == [(0, severity.get("high", 0))], name
+            assert dict(panels["Event severity"]) == severity, name
+            assert dict(panels["Event categories"]) == categories, name
+            assert sum(count for _, count in panels["Event volume"]) == total, name
+            assert sum(count for _, count in panels["Event ingestion"]) == total, name
+
+        connection.rollback()
 
 
 def test_registry_events_reports_and_kpi_parity(tmp_path, backend):

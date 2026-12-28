@@ -8,6 +8,7 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -77,6 +78,7 @@ class ProcessingWorker:
         logs: LogStorage,
         writer: StorageWriter,
         source_timezone: tzinfo,
+        pfsense_source_addresses: frozenset[IPv4Address | IPv6Address] = frozenset(),
         catalog: PostgresBackendStorage | None = None,
         poll_interval_seconds: float = 0.25,
         retry_interval_seconds: float = 2.0,
@@ -89,10 +91,20 @@ class ProcessingWorker:
         self.logs = logs
         self.writer = writer
         self.source_timezone = source_timezone
+        self.pfsense_source_addresses = pfsense_source_addresses
         self.catalog = catalog
         self.poll_interval_seconds = poll_interval_seconds
         self.retry_interval_seconds = retry_interval_seconds
         self._ospf_reconciled = False
+
+    def _pfsense_collector_ip(self, source_ip: str | None) -> IPv4Address | IPv6Address | None:
+        if source_ip is None or not self.pfsense_source_addresses:
+            return None
+        try:
+            address = ip_address(source_ip)
+        except ValueError:
+            return None
+        return address if address in self.pfsense_source_addresses else None
 
     async def process_once(self) -> bool:
         """Process one complete record; return false when the spool is currently idle."""
@@ -126,6 +138,7 @@ class ProcessingWorker:
                 received_at=envelope.received_at,
                 source_timezone=self.source_timezone,
                 source_host=envelope.source_host or envelope.source_ip,
+                pfsense_collector_ip=self._pfsense_collector_ip(envelope.source_ip),
             )
         except Exception as exc:
             self.state.mark_blocked(f"{type(exc).__name__}: syslog parser failed")

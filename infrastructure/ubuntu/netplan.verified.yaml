@@ -1,0 +1,21 @@
+# IPv4 layout reconstructed from the verified running Netplan v3 configuration.
+# Check interface names against local MAC addresses before applying.
+network:
+  version: 2
+  ethernets:
+    ens33:
+      dhcp4: false
+      addresses:
+        - 192.168.10.100/24
+      routes:
+        - to: 192.168.20.0/24
+          via: 192.168.10.1
+        - to: 10.0.1.0/30
+          via: 192.168.10.1
+        - to: 10.0.2.0/30
+          via: 192.168.10.1
+        - to: 10.0.12.0/30
+          via: 192.168.10.1
+    ens37:
+      dhcp4: true
+      optional: true
