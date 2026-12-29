@@ -27,9 +27,10 @@ flowchart LR
 
 ## 2. Khởi động nguội GNS3 và VMware
 
-**Windows PowerShell của tài khoản sở hữu VMware.** Chạy đoạn sau từ worktree NetworkSec trên máy Windows của lab khi guest đã được tắt đúng quy trình. Nếu lab đang chạy, dùng cùng lệnh để kiểm tra trạng thái hiện hành.
+**Windows PowerShell của tài khoản sở hữu VMware.** Chạy đoạn sau từ checkout chính NetworkSec trên máy Windows của lab khi guest đã được tắt đúng quy trình. Nếu lab đang chạy, dùng cùng lệnh để kiểm tra trạng thái hiện hành.
 
 ```powershell
+Set-Location -LiteralPath 'C:\Users\ADMIN\Desktop\NetworkSec'
 $vmrun = 'C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe'
 $project = Join-Path $env:USERPROFILE 'GNS3/projects/NetworkSec-N4.2/NetworkSec-N4.2.gns3'
 & $vmrun -T ws list
@@ -208,6 +209,8 @@ Kỳ vọng một receipt, một hàng PostgreSQL, một dòng KPI và một dò
 | [Network Event KPIs](http://127.0.0.1:13000/d/network-event-kpis) | Chọn device `10.0.1.1`, severity `medium`; so sánh event time với ingestion time. Dùng cửa sổ ngày 28/12 từ 07:06:32 đến 07:09:04 UTC nếu cần đối chiếu nhóm lịch sử 90 mã. |
 | [Incident Operations](http://127.0.0.1:13000/d/network-incident-operations) | Nhập incident mới `cfddf2a9ac1b6de4c16d76eda4789d7b2f87a6b14a54cee404ab3c184821cf88`. Dùng 03:15–03:20 UTC ngày 29/12. Quan sát lịch sử mở `new` lúc 03:15:49 UTC, nguồn `system`. Bảng có liên kết tới bộ lọc incident. |
 | [OSPF Observability](http://127.0.0.1:13000/d/network-ospf-observability) | Hiển thị timeline và phân bố quan sát. Giải thích trạng thái trung gian tổng hợp và để trạng thái lịch sử nguyên như được quan sát. |
+
+Từ checkout chính, mở bộ bằng chứng tại `artifacts\deployment-2026-12-29`. Demo và bước đối chiếu checksum dùng các tệp trong manifest. Thư mục `tests/pytest-fast-native/` chứa 94 liên kết tuyệt đối từ lần chạy pytest trước. Hãy dùng thư mục kiểm thử tạm mới khi chạy validation.
 
 Ảnh nghiệm thu sau cutover nằm trong thư mục `grafana/` của [bộ artifact cục bộ](../evidence/gns3-validation/2026-12-29-deployment-acceptance.md#local-artifact-index). Mở `network-event-operations.png`, `network-event-kpis.png`, `network-incident-operations.png`, `network-ospf-observability.png` và `network-event-kpis-empty.png` khi cần minh họa theo thứ tự.
 

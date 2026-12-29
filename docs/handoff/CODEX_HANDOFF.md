@@ -1,5 +1,11 @@
 # NetworkSec-N4.2 Codex handoff
 
+## Active Windows checkout
+
+Use `C:\Users\ADMIN\Desktop\NetworkSec` on `main` for the demo and subsequent local work. Launch `infrastructure\gns3\Start-LabProject.ps1` from that directory and open the acceptance bundle at `artifacts\deployment-2026-12-29`.
+
+The dated sections below preserve the commands and checkout paths used during those runs. For current Windows operation, use the [Vietnamese A–Z demo runbook](DEMO_A_Z_VI.md). For historical reproduction, work in a restored validation copy. New validation runs use their own disposable test directory.
+
 ## 2026-12-29 live deployment checkpoint
 
 Deployment verdict is **PASS** for the scoped live acceptance. The operator-approved `8d55e1d6c112b1bee97e325614d9a61c6257134c` passed the scoped cutover at 03:13:44 UTC and remains deployed. Dashboard and processor use `sha256:0606882595df76b0748bf2909b44e5fd13081f99252c86fd3a9909caca99ecfc`. Grafana was recreated with its original pinned image and identical provisioning. PostgreSQL, Loki and rsyslog kept their original container IDs and start times. All ten migration checksums matched, all 11,684 pre-cutover processor receipts were retained, and the checkpoint resumed on the same spool inode.
