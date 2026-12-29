@@ -1,5 +1,11 @@
 # NetworkSec next-session checkpoint
 
+## Active Windows checkout
+
+Use `C:\Users\ADMIN\Desktop\NetworkSec` on `main` for the demo and subsequent local work. Launch `infrastructure\gns3\Start-LabProject.ps1` from that directory and open the acceptance bundle at `artifacts\deployment-2026-12-29`.
+
+The dated sections below preserve the commands and checkout paths used during those runs. For current Windows operation, use the [Vietnamese A–Z demo runbook](DEMO_A_Z_VI.md). For historical reproduction, work in a restored validation copy. New validation runs use their own disposable test directory.
+
 ## Current checkpoint, 2026-12-29 after deployment
 
 **PASS for the scoped live acceptance.** The approved revision `8d55e1d6c112b1bee97e325614d9a61c6257134c` is running. The scoped rollout passed at 03:13:44 UTC. Continue from the deployed release and leave the three retained dependency containers alone.
