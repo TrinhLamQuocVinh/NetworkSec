@@ -1,5 +1,24 @@
 # NetworkSec next-session checkpoint
 
+## Current checkpoint, 2026-12-29 after deployment
+
+**PASS for the scoped live acceptance.** The approved revision `8d55e1d6c112b1bee97e325614d9a61c6257134c` is running. The scoped rollout passed at 03:13:44 UTC. Continue from the deployed release and leave the three retained dependency containers alone.
+
+| Item | Current state |
+| --- | --- |
+| Live Ubuntu release | `/home/ubuntu/.local/state/networksec/releases/run-8d55e1d6c112-erqKemSa/source`, with protected `release.env` in its parent. Dashboard and processor image `sha256:0606882595df76b0748bf2909b44e5fd13081f99252c86fd3a9909caca99ecfc`. |
+| Live Compose | Project `network-event-management`, six healthy services. PostgreSQL `cf738bb4b692`, Loki `5f581bb32cc0` and rsyslog `5234bb8b9999` kept their original starts. Ten migration checksums matched. |
+| Rollback baseline | The prior checkout is `86a1b6274ae053066d0333766ba811a4792905ad` with the accepted overlays and retained image IDs. The protected wrapper passed `--check`. Its exact path is in the local final report. [Verified rollback baseline](../evidence/gns3-validation/2026-12-29-deployment-acceptance.md#backup-and-rollback) |
+| Windows copy | The owner-only host archive matched all 321 member hashes. Its path and archive digest are documented in the local final report and [backup evidence](../evidence/gns3-validation/2026-12-29-deployment-acceptance.md#backup-and-rollback). |
+| Cold start and SSH | Both VMware guests booted and the registered GNS3 project reopened with two computes, ten started nodes and ten links. Both native masters and six forwards were verified. Reuse the operator's authenticated sessions. |
+| E2E and Grafana | Controlled pfSense IPv4 deny and natural traffic accepted, independently marked synthetic TCP and UDP accepted, 303 post-cutover event IDs reconciled, both datasources healthy, and 21 queries successful across all four dashboards. Authenticated Dashboard health and catalog passed. |
+| Fresh RouterOS transport | Both operator markers arrived once from the expected IPs at 03:29:40.092656 and 03:29:49.216037 UTC. Each produced one envelope and one `parse_unknown:unsupported_format` dead letter, with zero normalized receipts. [RouterOS follow-up](../evidence/gns3-validation/2026-12-29-routeros-transport.md) |
+| Fresh RouterOS normalization | The approved disabled-rule audits from Router-1 and Router-2 produced `5c5df509…` and `a5500225…` at 03:50:25.302964 and 03:50:31.365345 UTC. Both rendered in the authenticated Dashboard and Grafana; exact removal commands were verified from both router sources. |
+| RouterOS cleanup and forwarding | Both exact removal audits were verified. Operator-supplied native readbacks show zero matching test rules, `7.24.6 (long-term)`, and matching default UDP remote actions and four topic rules. [Native readbacks](../evidence/gns3-validation/2026-12-29-routeros-transport.md#native-cleanup-recheck) |
+| Remaining scope limits | pfSense ICMP normalization, technical OSPF recovery, external delivery, and a current full pfSense backup/restore remain separate. Keep DLQ replay paused. |
+
+Use the [deployment acceptance and evidence index](../evidence/gns3-validation/2026-12-29-deployment-acceptance.md) and [Vietnamese A–Z runbook](DEMO_A_Z_VI.md) for the 12- and 28-minute demos. The complete report and screenshots stay in local operator-controlled artifacts. The December 28 checkpoint below preserves the pre-deployment state.
+
 ## Release and deployment boundary
 
 | Item | Verified state |

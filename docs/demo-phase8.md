@@ -39,11 +39,18 @@ Trình bày theo thứ tự:
 - Loki/PostgreSQL/Grafana contention chỉ được kết luận khi Compose mode đã chạy thật.
 - Nếu run fail hoặc Docker/GNS3 không có, trình bày `NOT_RUN` và nguyên nhân.
 
+## Minh họa RouterOS thật trong lab N4.2
+
+Phiên live ngày 29/12/2026 đã xác minh một audit RouterOS thật từ mỗi router, loại `configuration_change`, severity `low`. Mở [Dashboard](http://127.0.0.1:18000/events) hoặc [Grafana KPI](http://127.0.0.1:13000/d/network-event-kpis), chọn 03:50:15–03:50:40 UTC, lọc từng IP `192.168.10.1` và `192.168.20.1`. Kỳ vọng lần lượt một sự kiện `5c5df509…` và một sự kiện `a5500225…`. Hai audit đã được đối chiếu qua collector, receipt, PostgreSQL, Loki, Dashboard và Grafana, với cleanup đúng ID của các rule được phép thử. Kết quả console do người vận hành cung cấp xác nhận cả hai prefix test có count `0` và cấu hình remote Syslog đúng thông số lab.
+
+Dùng dữ liệu đã ghi khi demo benchmark. Để tái hiện audit thật, thực hiện riêng theo [kịch bản 12 phút và 28 phút](handoff/DEMO_A_Z_VI.md) với đúng console, observer, prefix duy nhất và phê duyệt trước. [Bằng chứng RouterOS](evidence/gns3-validation/2026-12-29-routeros-transport.md)
+
 ## Kết thúc
 
+Giữ nguyên sáu container của lab live sau buổi trình bày. Nếu đã chạy benchmark trong một project Compose thử nghiệm riêng, xác nhận tên project đó trước khi dừng rsyslog của project thử nghiệm.
+
 ```bash
-docker compose stop rsyslog
+docker compose --project-name "$demo_project" stop rsyslog
 ```
 
-Chỉ stop service cần thiết. Không dùng `down -v`, prune, xóa CSV thất bại hoặc gửi artifact
-có raw payload/credential.
+Giữ lại dữ liệu CSV và bằng chứng đã lọc. Các thao tác bảo trì lab live theo [quy trình riêng](handoff/DEMO_A_Z_VI.md#10-dừng-an-toàn-sau-buổi-demo).
