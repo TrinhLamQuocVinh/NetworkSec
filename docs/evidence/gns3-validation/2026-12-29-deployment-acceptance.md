@@ -17,7 +17,7 @@
 
 ## RouterOS cleanup
 
-Both device-generated removal records named the same router-local rule ID as the corresponding approved disabled-rule addition. The removals were observed from Router-1 at 03:53:00.691876 UTC and Router-2 at 03:53:07.977001 UTC. They remained unsupported cleanup audit records in the dead-letter stream. Direct prefix zero counts and current version, remote action and remote-rule printouts remain unrecorded. The prior native export reported RouterOS 7.24.6. The collector independently verified the headerless wire format. [Exact event identities, cleanup evidence and native read-only checks](2026-12-29-routeros-transport.md)
+Both device-generated removal records named the same router-local rule ID as the corresponding approved disabled-rule addition. The removals were observed from Router-1 at 03:53:00.691876 UTC and Router-2 at 03:53:07.977001 UTC. They remained unsupported cleanup audit records in the dead-letter stream. Sanitized native console readbacks supplied by the operator confirmed zero rules for both temporary prefixes and RouterOS `7.24.6 (long-term)` on both routers. Each default remote action forwards UDP in `default` format to `192.168.10.100:5514` on VRF `main`, with the expected source IP and four remote topic rules. The collector independently verified the headerless wire format. [Exact event identities, cleanup evidence and native read-only checks](2026-12-29-routeros-transport.md)
 
 ## Backup and rollback
 

@@ -49,13 +49,46 @@ Use the [Vietnamese demonstration](../../handoff/DEMO_A_Z_VI.md) to show these o
 
 ## Native cleanup recheck
 
-Both relevant removals were verified from the device-generated audit records. Direct zero-count, current version, remote action and remote logging-rule readbacks remain unrecorded. In the authenticated GNS3 console on each device, use the appropriate exact prefix and read-only commands. The expected count is zero. Preserve the observed output if either count differs.
+The operator supplied the following sanitized output from manually running read-only commands in the authenticated GNS3 consoles. Codex did not run the console commands. Both routers report `7.24.6 (long-term)`. Their default `remote` actions match the lab configuration, forwarding UDP to `192.168.10.100:5514` in `default` format on VRF `main` with the expected source address per router. Each lists the four remote rules `info`, `warning`, `error`, and `critical`, with empty prefixes and regex filters. Each temporary audit prefix returned `0` on its router. Together with the earlier exact-ID removal audits, these readbacks close cleanup verification for both approved test rules.
 
-```routeros
+### Router-1 operator readback
+
+```text
 :put [/system/resource/get version]
+7.24.6 (long-term)
+
 /system/logging/action/print detail where name="remote"
+Flags: * - DEFAULT
+0 * name="remote" target=remote remote=192.168.10.100 remote-port=5514 src-address=192.168.10.1 remote-log-format=default remote-protocol=udp vrf=main
+
 /system/logging/print detail where action="remote"
+0 topics=info prefix="" regex="" action=remote
+1 topics=warning prefix="" regex="" action=remote
+2 topics=error prefix="" regex="" action=remote
+3 topics=critical prefix="" regex="" action=remote
+
 /system/logging/print count-only where prefix="N42-AUD-R1-8D55-20261229-FRESH01"
+0
 ```
 
-Use `N42-AUD-R2-8D55-20261229-FRESH01` on Router-2. [Scoped deployment acceptance and artifact index](2026-12-29-deployment-acceptance.md)
+### Router-2 operator readback
+
+```text
+:put [/system/resource/get version]
+7.24.6 (long-term)
+
+/system/logging/action/print detail where name="remote"
+Flags: * - DEFAULT
+0 * name="remote" target=remote remote=192.168.10.100 remote-port=5514 src-address=192.168.20.1 remote-log-format=default remote-protocol=udp vrf=main
+
+/system/logging/print detail where action="remote"
+0 topics=info prefix="" regex="" action=remote
+1 topics=warning prefix="" regex="" action=remote
+2 topics=error prefix="" regex="" action=remote
+3 topics=critical prefix="" regex="" action=remote
+
+/system/logging/print count-only where prefix="N42-AUD-R2-8D55-20261229-FRESH01"
+0
+```
+
+[Scoped deployment acceptance and artifact index](2026-12-29-deployment-acceptance.md)
